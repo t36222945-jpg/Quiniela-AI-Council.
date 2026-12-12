@@ -7,7 +7,7 @@ services:
     plan: 1c-2g
     region: frankfurt
     healthCheckPath: /healthz
-    autoDeploy: false
+    autoDeployTrigger: off
     envVars:
       - key: PORT
         value: "10000"
