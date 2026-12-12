@@ -51,8 +51,7 @@ async function fetchQuinielaFixtures(){
   const tableEnd=html.indexOf("</table>",tableStart);
   if(tableStart<0||tableEnd<0)throw new Error("تنسيق جدول المباريات غير متوقع.");
   const table=html.slice(tableStart,tableEnd+8);
-  const before=html.slice(Math.max(0,marker-1800),marker);
-  const roundMatch=before.match(/JORNADA\s+(\d+)\s*[-–]\s*([0-9]{2}\/[0-9]{2})/i);
+  const roundMatch=html.match(/JORNADA\s+(\d+)\s*[-–]\s*([0-9]{2}\/[0-9]{2})/i);
   const round=roundMatch?Number(roundMatch[1]):null;
   const season=roundMatch?roundMatch[2]:null;
   const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
