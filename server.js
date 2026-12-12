@@ -217,20 +217,29 @@ function analysisPrompt(matches,sharedResearch){
   return prompt;
 }
 
+function omniRouteConfig(model){
+  const base=String(process.env.OMNIROUTE_BASE_URL||"").replace(/\\/+$/,"");
+  const key=process.env.OMNIROUTE_API_KEY;
+  if(!base||!key)return null;
+  let map={};
+  try{map=JSON.parse(process.env.OMNIROUTE_MODEL_MAP||"{}");}catch{throw new Error("OMNIROUTE_MODEL_MAP يجب أن يكون JSON صالحاً.");}
+  return {url:base+"/chat/completions",key,model:map[model]||model};
+}
 async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=null}={}){
-  const key=process.env.OPENROUTER_API_KEY;
-  if(!key)throw new Error("OPENROUTER_API_KEY غير مضبوط في Render.");
+  const omni=!webSearch?omniRouteConfig(model):null;
+  const key=omni?.key||process.env.OPENROUTER_API_KEY;
+  if(!key)throw new Error("لم يتم ضبط مفاتيح OmniRoute أو OpenRouter في Render.");
   const content=image
     ? [{type:"text",text:prompt},{type:"image_url",image_url:{url:"data:"+image.mimeType+";base64,"+image.data}}]
     : prompt;
   const body={
-    model,
+    model:omni?.model||model,
     messages:[{role:"user",content}],
     max_tokens:maxTokens,
     temperature:0.2
   };
-  if(webSearch)body.tools=[{type:"openrouter:web_search"}];
-  const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+  if(webSearch&&!omni)body.tools=[{type:"openrouter:web_search"}];
+  const response=await fetch(omni?.url||"https://openrouter.ai/api/v1/chat/completions",{
     method:"POST",
     headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json","HTTP-Referer":"https://quiniela-ai-council.onrender.com","X-Title":"Quiniela AI Council"},
     body:JSON.stringify(body),
