@@ -94,7 +94,7 @@ function renderAnalysis(data){
   output.hidden=false;
   const summary=document.querySelector("#consensus");
   summary.replaceChildren();
-  const intro=el("p","muted","متوسط احتمالات النماذج المجانية الناجحة: "+data.validModels+" من "+data.totalModels+". يستخدم المجلس ثلاثة نماذج Groq وGemini وCloudflare؛ البحث المباشر متاح عبر GPT-OSS عند نجاحه.");
+  const intro=el("p","muted","متوسط احتمالات النماذج الخمسة المدفوعة الناجحة: "+data.validModels+" من "+data.totalModels+". يستخدم المجلس GPT-6.3 Astra وClaude Opus 5.5 وGrok 4.7 وGemini 3.8 Flash وMuse Spark 1.3. البحث المباشر مفعّل في نموذج GPT عبر OpenRouter.");
   summary.append(intro);
   const matchList=document.querySelector("#matchAnalysis");
   matchList.replaceChildren();
@@ -155,7 +155,7 @@ function renderAnalysis(data){
 document.querySelector("#refresh").addEventListener("click",loadFixtures);
 analyzeBtn.addEventListener("click",async()=>{
   if(currentMatches.length!==15){statusEl.textContent="حمّل المباريات أولاً.";return;}
-  statusEl.textContent="يبحث GPT-OSS عن آخر أخبار الفرق والغيابات والتشكيلات، ثم يقارن Gemini وQwen التوقعات…";
+  statusEl.textContent="يبحث GPT-6.3 Astra عن آخر أخبار الفرق والغيابات والتشكيلات، ثم تقارن النماذج الخمسة التوقعات…";
   analyzeBtn.disabled=true;
   try{
     const response=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({matches:currentMatches})});
