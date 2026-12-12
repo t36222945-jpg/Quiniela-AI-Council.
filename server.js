@@ -250,7 +250,7 @@ app.get("/api/providers/test",async(_req,res)=>{
   const checks=[];
   for(const entry of models){
     try{
-      const answer=await askOpenRouter(entry.model,"أجب بكلمة OK فقط.",{webSearch:false,maxTokens:12});
+      const answer=await askOpenRouter(entry.model,"أجب بكلمة OK فقط، ولا تضف أي شيء آخر.",{webSearch:false,maxTokens:160});
       checks.push({name:entry.name,model:entry.model,ok:!!answer,error:null});
     }catch(error){checks.push({name:entry.name,model:entry.model,ok:false,error:error.message});}
   }
