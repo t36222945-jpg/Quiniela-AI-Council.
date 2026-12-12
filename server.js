@@ -56,7 +56,7 @@ async function parseFixturesFromHtml(html,sourceUrl){
 }
 async function fetchJinaFixtures(){
   const url="https://r.jina.ai/http://www.combinacionganadora.com/quiniela/";
-  const response=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0","Accept":"text/plain"},signal:AbortSignal.timeout(18000)});
+  const response=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0","Accept":"text/plain"},signal:AbortSignal.timeout(7000)});
   if(!response.ok)throw new Error("تعذر الوصول إلى نسخة القراءة السريعة ("+response.status+").");
   const text=await response.text();
   const start=text.lastIndexOf("# La Quiniela");
@@ -85,6 +85,32 @@ async function fetchJinaFixtures(){
   const date=dateMatch?dateMatch[0]:"";
   return {round:null,season:null,matches:unique.map(m=>({...m,date})),source:"Combinación Ganadora · lectura optimizada",sourceUrl:"https://www.combinacionganadora.com/quiniela/",updatedAt:new Date().toISOString()};
 }
+async function fetchEduardoFallback(){
+  const url="https://www.eduardolosilla.es/quiniela/ayudas/horarios";
+  const response=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 Quiniela-AI-Council/1.0","Accept":"text/html"},signal:AbortSignal.timeout(7000)});
+  if(!response.ok)throw new Error("Fuente secundaria HTTP "+response.status);
+  const html=await response.text();
+  const marker=html.indexOf("<app-listado-equipos");
+  if(marker<0)throw new Error("No se encontró la tabla secundaria.");
+  const start=html.indexOf("<table",marker),end=html.indexOf("</table>",start);
+  if(start<0||end<0)throw new Error("Tabla secundaria incompleta.");
+  const table=html.slice(start,end+8);
+  const rows=[...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
+  const matches=[];
+  for(const row of rows){
+    const cells=[...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(x=>cleanText(x[1]));
+    if(cells.length<4)continue;
+    const number=Number(cells[0]);
+    if(!Number.isInteger(number)||number<1||number>15)continue;
+    const teams=cells[1].split(/\s+-\s+/);
+    if(teams.length<2)continue;
+    matches.push({number,home:teams[0].trim(),away:teams.slice(1).join(" - ").trim(),date:cells[2],time:cells[3]});
+  }
+  matches.sort((a,b)=>a.number-b.number);
+  if(matches.length!==15)throw new Error("La fuente secundaria no devolvió 15 partidos.");
+  const roundMatch=html.match(/JORNADA\s+(\d+)\s*[-–]\s*([0-9]{2}\/[0-9]{2})/i);
+  return {round:roundMatch?Number(roundMatch[1]):null,season:roundMatch?roundMatch[2]:null,matches,source:"Eduardo Losilla (respaldo temporal)",sourceUrl:url,updatedAt:new Date().toISOString()};
+}
 async function fetchQuinielaFixtures(){
   const sourceUrl="https://www.combinacionganadora.com/quiniela/";
   try{
@@ -110,8 +136,13 @@ async function fetchQuinielaFixtures(){
     try{
       const fallback=await fetchJinaFixtures();
       return {...fallback,primarySourceNote:primaryError.message};
-    }catch(fallbackError){
-      throw new Error("المصدر الأساسي: "+primaryError.message+"؛ النسخة السريعة: "+fallbackError.message);
+    }catch(readerError){
+      try{
+        const backup=await fetchEduardoFallback();
+        return {...backup,primarySourceNote:primaryError.message,readerFallbackNote:readerError.message};
+      }catch(backupError){
+        throw new Error("Combinación Ganadora: "+primaryError.message+"؛ Reader: "+readerError.message+"؛ المصدر الاحتياطي: "+backupError.message);
+      }
     }
   }
 }
