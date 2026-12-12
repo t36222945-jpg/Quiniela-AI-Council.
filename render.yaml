@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: quiniela-omniroute-gateway-test
+    runtime: image
+    image:
+      url: docker.io/cheaperinference/omniroute:latest
+    plan: 1c-2g
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: DATA_DIR
+        value: /app/data
+      - key: REQUIRE_API_KEY
+        value: "true"
+      - key: OMNIROUTE_MEMORY_MB
+        value: "1024"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: API_KEY_SECRET
+        generateValue: true
+      - key: STORAGE_ENCRYPTION_KEY
+        generateValue: true
+      - key: INITIAL_PASSWORD
+        sync: false
+    disk:
+      name: omniroute-data
+      mountPath: /app/data
+      sizeGB: 1
