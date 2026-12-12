@@ -107,8 +107,12 @@ async function fetchQuinielaFixtures(){
     const date=dateMatch?dateMatch[0]:"";
     return {round:roundMatch?Number(roundMatch[1]):null,season:null,matches:matches.map(m=>({...m,date})),source:"Combinación Ganadora",sourceUrl,updatedAt:new Date().toISOString()};
   }catch(primaryError){
-    const fallback=await fetchJinaFixtures();
-    return {...fallback,primarySourceNote:primaryError.message};
+    try{
+      const fallback=await fetchJinaFixtures();
+      return {...fallback,primarySourceNote:primaryError.message};
+    }catch(fallbackError){
+      throw new Error("المصدر الأساسي: "+primaryError.message+"؛ النسخة السريعة: "+fallbackError.message);
+    }
   }
 }
 app.get("/api/quiniela/current",async(_req,res)=>{
