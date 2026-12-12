@@ -6,15 +6,17 @@ app.use(express.json({limit:"12mb"}));
 app.use(express.static("public"));
 
 const models=[
-  {name:"Groq GPT-OSS 120B · بحث ويب",model:process.env.GROQ_SEARCH_MODEL||"openai/gpt-oss-120b",provider:"groq",webSearch:true},
-  {name:"Google Gemini 3.8 Flash",model:process.env.GEMINI_MODEL||"gemini-3.8-flash",provider:"gemini"},
-  {name:"Groq Qwen 3.8 27B",model:process.env.GROQ_REVIEW_MODEL||"qwen/qwen3.8-27b",provider:"groq"}
+  {name:"OpenAI GPT-OSS 120B · بحث مباشر",model:"openai/gpt-oss-120b",provider:"groq",webSearch:true},
+  {name:"OpenAI GPT-OSS 20B",model:"openai/gpt-oss-20b",provider:"groq"},
+  {name:"Qwen 3.8 27B",model:"qwen/qwen3.8-27b",provider:"groq"},
+  {name:"Google Gemini 2.5 Flash",model:process.env.GEMINI_MODEL||"gemini-2.5-flash",provider:"gemini"},
+  {name:"Z.ai GLM-4.7 Flash · Cloudflare",model:"@cf/zai-org/glm-4.7-flash",provider:"cloudflare"}
 ];
 
 app.get("/api/health",(_req,res)=>res.json({
   ok:true,
-  configured:{gemini:!!process.env.GEMINI_API_KEY,groq:!!process.env.GROQ_API_KEY},
-  models:models.map(({name,model,provider,webSearch})=>({name,model,provider,webSearch:!!webSearch}))
+  configured:{gemini:!!process.env.GEMINI_API_KEY,groq:!!process.env.GROQ_API_KEY,cloudflare:!!(process.env.CLOUDFLARE_API_TOKEN&&process.env.CLOUDFLARE_ACCOUNT_ID)},
+  models:models.map(({name,model,provider,webSearch})=>({name,model,provider,webSearch:!!webSearch,configured:provider==="groq"?!!process.env.GROQ_API_KEY:provider==="gemini"?!!process.env.GEMINI_API_KEY:!!(process.env.CLOUDFLARE_API_TOKEN&&process.env.CLOUDFLARE_ACCOUNT_ID)}))
 }));
 
 let fixtureCache={at:0,data:null};
@@ -246,9 +248,22 @@ async function askGroq(entry,prompt,{webSearch=false,maxTokens=1000}={}){
   if(typeof output!=="string"||!output.trim())throw new Error("Groq لم يرجع نتيجة نصية.");
   return output;
 }
+async function askCloudflare(entry,prompt){
+  const token=process.env.CLOUDFLARE_API_TOKEN;
+  const account=process.env.CLOUDFLARE_ACCOUNT_ID;
+  if(!token||!account)throw new Error("أضف CLOUDFLARE_API_TOKEN وCLOUDFLARE_ACCOUNT_ID لتفعيل النموذج الخامس المجاني.");
+  const url="https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(account)+"/ai/run/"+encodeURIComponent(entry.model);
+  const response=await fetch(url,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messages:[{role:"system",content:"أنت محلل رياضي دقيق. لا تختلق معلومات أو مصادر."},{role:"user",content:prompt}]}),signal:AbortSignal.timeout(180000)});
+  const data=await response.json();
+  if(!response.ok||data.success===false)throw new Error(data.errors?.map(x=>x.message).join("; ")||"Cloudflare AI error "+response.status);
+  const output=data.result?.response||data.result?.output_text||data.response||"";
+  if(typeof output!=="string"||!output.trim())throw new Error("Cloudflare لم يرجع نتيجة نصية.");
+  return output.trim();
+}
 async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
   if(entry.provider==="gemini")return askGemini(prompt,{maxOutputTokens:maxTokens});
   if(entry.provider==="groq")return askGroq(entry,prompt,{webSearch,maxTokens});
+  if(entry.provider==="cloudflare")return askCloudflare(entry,prompt);
   throw new Error("مزود غير معروف: "+entry.provider);
 }
 app.get("/api/providers/test",async(_req,res)=>{
