@@ -192,8 +192,11 @@ function parseAnswer(content){
     const matches=x.matches.map((m,i)=>{
       const p=[m.p1,m.px,m.p2].map(Number);
       if(!p.every(v=>Number.isFinite(v)&&v>=0&&v<=100))return null;
+      const total=p.reduce((a,b)=>a+b,0);
+      if(total<50||total>150)return null;
+      const normalized=p.map(v=>v*100/total);
       return {
-        number:Number(m.number)||i+1,p1:p[0],px:p[1],p2:p[2],
+        number:Number(m.number)||i+1,p1:normalized[0],px:normalized[1],p2:normalized[2],
         confidence:m.confidence||"غير محدد",
         recent_form:m.recent_form||"غير متوفر",home_away:m.home_away||"غير متوفر",
         h2h:m.h2h||"غير متوفر",injuries:m.injuries||"غير متوفر",
@@ -285,10 +288,27 @@ app.post("/api/analyze",async(req,res)=>{
     }catch(error){results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:false});}
   }
   const valid=results.filter(x=>x.answer);
-  const consensus={matches:matches.map((fixture,i)=>{
+  const median=values=>{
+    const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
+    if(!sorted.length)return null;
+    const mid=Math.floor(sorted.length/2);
+    return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
+  };
+  const consensus={method:"median-ensemble-v1",matches:matches.map((fixture,i)=>{
     const reports=valid.map(x=>({model:x.name,...x.answer.matches[i]}));
-    const avg=key=>reports.length?reports.reduce((sum,x)=>sum+x[key],0)/reports.length:null;
-    return {...fixture,p1:avg("p1"),px:avg("px"),p2:avg("p2"),reports};
+    const raw=[median(reports.map(x=>x.p1)),median(reports.map(x=>x.px)),median(reports.map(x=>x.p2))];
+    const total=raw.reduce((a,b)=>a+(b||0),0);
+    const probs=total>0?raw.map(v=>v*100/total):[null,null,null];
+    const keys=["p1","px","p2"];
+    const ranked=keys.map((key,index)=>({key,p:probs[index]})).sort((a,b)=>(b.p||0)-(a.p||0));
+    const disagreement=reports.length>1
+      ? keys.reduce((sum,key)=>sum+reports.reduce((v,r)=>v+Math.abs(r[key]-median(reports.map(x=>x[key])),0),0)/reports.length,0)/3
+      : null;
+    const top=ranked[0],second=ranked[1];
+    const margin=top&&second?top.p-second.p:0;
+    const cautious=reports.length<3||top.p<42||margin<8||(disagreement!==null&&disagreement>19);
+    const confidence=reports.length<3?"بيانات غير كافية":cautious?"منخفضة":top.p>=58&&margin>=18?"مرتفعة":"متوسطة";
+    return {...fixture,p1:probs[0],px:probs[1],p2:probs[2],pick:top.key,topProbability:top.p,margin,disagreement,confidence,signal:cautious?"تجنب الرهان الفردي؛ فكّر بتغطية مزدوجة أو اترك المباراة":"مرشح لتوقع فردي بعد مراجعة الأخبار",reports};
   })};
   res.json({results,consensus,validModels:valid.length,totalModels:models.length,webResearchModels:results.filter(x=>x.webSearch&&x.answer).length});
 });
