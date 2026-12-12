@@ -276,7 +276,7 @@ app.post("/api/analyze",async(req,res)=>{
     try{
       const raw=await askModel(searchEntry,analysisPrompt(matches,""),{webSearch:true,maxTokens:500});
       const answer=parseAnswer(raw,matches.length);
-      results.push({name:searchEntry.name,model:searchEntry.model,answer,error:null,webSearch:true});
+      results.push({name:searchEntry.name,model:searchEntry.model,answer,error:answer?null:"لم يُرجع النموذج JSON صالحاً بالصيغة المطلوبة.",webSearch:true});
       sharedResearch=raw.slice(0,1400);
     }catch(error){results.push({name:searchEntry.name,model:searchEntry.model,answer:null,error:error.message,webSearch:true});}
   }
@@ -284,7 +284,7 @@ app.post("/api/analyze",async(req,res)=>{
     try{
       const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:500});
       const answer=parseAnswer(raw,matches.length);
-      results.push({name:entry.name,model:entry.model,answer,error:null,webSearch:false});
+      results.push({name:entry.name,model:entry.model,answer,error:answer?null:"لم يُرجع النموذج JSON صالحاً بالصيغة المطلوبة.",webSearch:false});
     }catch(error){results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:false});}
   }
   const valid=results.filter(x=>x.answer);
