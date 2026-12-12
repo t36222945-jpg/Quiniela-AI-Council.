@@ -1,3 +1,51 @@
+
+const imageInput=document.querySelector("#quinielaImage");
+const extractImageBtn=document.querySelector("#extractImage");
+const imagePreview=document.querySelector("#imagePreview");
+const imageStatus=document.querySelector("#imageStatus");
+const imageReview=document.querySelector("#imageReview");
+const imageMatches=document.querySelector("#imageMatches");
+const confirmImageBtn=document.querySelector("#confirmImage");
+let selectedImage=null;
+let extractedMatches=[];
+imageInput.addEventListener("change",()=>{
+  const file=imageInput.files?.[0];selectedImage=null;imagePreview.replaceChildren();imagePreview.hidden=true;
+  extractImageBtn.disabled=true;imageReview.hidden=true;
+  if(!file)return;
+  if(!["image/jpeg","image/png","image/webp"].includes(file.type)){imageStatus.textContent="اختر صورة JPG أو PNG أو WEBP.";return;}
+  if(file.size>7*1024*1024){imageStatus.textContent="حجم الصورة يجب ألا يتجاوز 7 MB.";return;}
+  selectedImage=file;const img=document.createElement("img");img.alt="معاينة صورة Quiniela";img.src=URL.createObjectURL(file);
+  imagePreview.append(img);imagePreview.hidden=false;extractImageBtn.disabled=false;imageStatus.textContent="الصورة جاهزة للاستخراج.";
+});
+extractImageBtn.addEventListener("click",async()=>{
+  if(!selectedImage)return;
+  extractImageBtn.disabled=true;imageStatus.textContent="يجري قراءة الصورة واستخراج المباريات…";
+  try{
+    const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("تعذر قراءة الصورة."));reader.readAsDataURL(selectedImage);});
+    const response=await fetch("/api/fixtures/from-image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({image:dataUrl,mimeType:selectedImage.type})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"فشل استخراج المباريات.");
+    extractedMatches=data.matches;renderImageReview();imageReview.hidden=false;imageStatus.textContent="تم استخراج 15 مباراة. راجع الأسماء وعدّل أي خطأ.";
+  }catch(error){imageStatus.textContent=error.message;}
+  finally{extractImageBtn.disabled=false;}
+});
+function renderImageReview(){
+  imageMatches.replaceChildren();
+  extractedMatches.forEach((match,index)=>{
+    const row=el("div","review-row");row.append(el("strong","",String(index+1)+"."));
+    const home=el("input","review-team");home.value=match.home;home.setAttribute("aria-label","الفريق صاحب الأرض");
+    const away=el("input","review-team");away.value=match.away;away.setAttribute("aria-label","الفريق الضيف");
+    home.addEventListener("input",()=>match.home=home.value);away.addEventListener("input",()=>match.away=away.value);
+    row.append(home,el("span","","×"),away);imageMatches.append(row);
+  });
+}
+confirmImageBtn.addEventListener("click",()=>{
+  if(extractedMatches.length!==15||extractedMatches.some(m=>!m.home.trim()||!m.away.trim())){imageStatus.textContent="أكمل أسماء الفرق الخمسة عشر أولاً.";return;}
+  currentMatches=extractedMatches.map((m,i)=>({...m,number:i+1}));
+  renderMatches(currentMatches);roundInfo.textContent="مباريات مستخرجة من الصورة · 15 مباراة · راجعتها يدوياً";
+  statusEl.textContent="تم اعتماد المباريات من الصورة.";analyzeBtn.disabled=false;
+  imageStatus.textContent="تم اعتماد القائمة. يمكنك الآن بدء التحليل.";imageReview.hidden=true;
+  document.querySelector("#matches").scrollIntoView({behavior:"smooth",block:"start"});
+});
 const root=document.querySelector("#matches");
 const statusEl=document.querySelector("#status");
 const roundInfo=document.querySelector("#roundInfo");
