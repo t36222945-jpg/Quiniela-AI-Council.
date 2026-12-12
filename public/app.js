@@ -94,7 +94,7 @@ function renderAnalysis(data){
   output.hidden=false;
   const summary=document.querySelector("#consensus");
   summary.replaceChildren();
-  const intro=el("p","muted","متوسط احتمالات النماذج الناجحة: "+data.validModels+" من "+data.totalModels+". جمع GPT-OSS معلومات حديثة عبر البحث المباشر، ثم راجع Gemini وQwen الأدلة والتوقعات.");
+  const intro=el("p","muted","متوسط احتمالات النماذج المجانية الناجحة: "+data.validModels+" من "+data.totalModels+". يستخدم المجلس ثلاثة نماذج Groq وGemini وCloudflare؛ البحث المباشر متاح عبر GPT-OSS عند نجاحه.");
   summary.append(intro);
   const matchList=document.querySelector("#matchAnalysis");
   matchList.replaceChildren();
