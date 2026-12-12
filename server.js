@@ -218,7 +218,8 @@ function analysisPrompt(matches,sharedResearch){
 }
 
 function omniRouteConfig(model){
-  const base=String(process.env.OMNIROUTE_BASE_URL||"").replace(/\\/+$/,"");
+  let base=String(process.env.OMNIROUTE_BASE_URL||"");
+  while(base.endsWith("/"))base=base.slice(0,-1);
   const key=process.env.OMNIROUTE_API_KEY;
   if(!base||!key)return null;
   let map={};
