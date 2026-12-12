@@ -179,7 +179,7 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     const base64=image.slice(image.indexOf(",")+1);
     const content=await askGemini(prompt,{image:{mimeType:mime,data:base64},maxOutputTokens:3000});
     const matches=parseFixtureImageAnswer(content);
-    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-3.5-flash"});
+    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"gemini-2.5-flash"});
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
@@ -222,7 +222,7 @@ async function askGemini(prompt,{image=null,maxOutputTokens=1000}={}){
   if(!key)throw new Error("GEMINI_API_KEY غير مضبوط في Render.");
   const parts=[{text:prompt}];
   if(image)parts.push({inlineData:{mimeType:image.mimeType,data:image.data}});
-  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(process.env.GEMINI_MODEL||"gemini-3.8-flash")+":generateContent?key="+encodeURIComponent(key),{
+  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(process.env.GEMINI_MODEL||"gemini-2.5-flash")+":generateContent?key="+encodeURIComponent(key),{
     method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,maxOutputTokens,responseMimeType:"application/json"}}),
     signal:AbortSignal.timeout(120000)
@@ -252,7 +252,7 @@ async function askCloudflare(entry,prompt){
   const token=process.env.CLOUDFLARE_API_TOKEN;
   const account=process.env.CLOUDFLARE_ACCOUNT_ID;
   if(!token||!account)throw new Error("أضف CLOUDFLARE_API_TOKEN وCLOUDFLARE_ACCOUNT_ID لتفعيل النموذج الخامس المجاني.");
-  const url="https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(account)+"/ai/run/"+encodeURIComponent(entry.model);
+  const url="https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(account)+"/ai/run/"+entry.model;
   const response=await fetch(url,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messages:[{role:"system",content:"أنت محلل رياضي دقيق. لا تختلق معلومات أو مصادر."},{role:"user",content:prompt}]}),signal:AbortSignal.timeout(180000)});
   const data=await response.json();
   if(!response.ok||data.success===false)throw new Error(data.errors?.map(x=>x.message).join("; ")||"Cloudflare AI error "+response.status);
