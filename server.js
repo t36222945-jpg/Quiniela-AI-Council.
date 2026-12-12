@@ -126,8 +126,8 @@ async function askModel(entry,prompt,{webSearch=false}={}){
   const url=isMeta?"https://api.meta.ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
   const headers={"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"};
   if(!isMeta){headers["HTTP-Referer"]=process.env.APP_URL||"https://quiniela-ai-council.onrender.com";headers["X-Title"]="Quiniela AI Council";}
-  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2};
-  if(!isMeta&&webSearch)body.tools=[{type:"openrouter:web_search",parameters:{engine:"exa",max_results:5,max_total_results:24,max_uses:6,search_context_size:"medium"}}];
+  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2,max_tokens:10000};
+  if(!isMeta&&webSearch)body.tools=[{type:"openrouter:web_search",parameters:{engine:"exa",max_results:4,max_total_results:15,max_uses:3,search_context_size:"medium"}}];
   const response=await fetch(url,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error?.message||"Provider error "+response.status);
