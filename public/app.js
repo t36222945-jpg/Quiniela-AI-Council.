@@ -94,7 +94,7 @@ function renderAnalysis(data){
   output.hidden=false;
   const summary=document.querySelector("#consensus");
   summary.replaceChildren();
-  const intro=el("p","muted","متوسط احتمالات النماذج الناجحة: "+data.validModels+" من "+data.totalModels+". أربعة نماذج استخدمت البحث المباشر في الإنترنت، ثم راجع Meta Muse Spark خلاصة الأدلة.");
+  const intro=el("p","muted","متوسط احتمالات النماذج الناجحة: "+data.validModels+" من "+data.totalModels+". جمع GPT-OSS معلومات حديثة عبر البحث المباشر، ثم راجع Gemini وQwen الأدلة والتوقعات.");
   summary.append(intro);
   const matchList=document.querySelector("#matchAnalysis");
   matchList.replaceChildren();
@@ -155,14 +155,14 @@ function renderAnalysis(data){
 document.querySelector("#refresh").addEventListener("click",loadFixtures);
 analyzeBtn.addEventListener("click",async()=>{
   if(currentMatches.length!==15){statusEl.textContent="حمّل المباريات أولاً.";return;}
-  statusEl.textContent="مرحلة البحث: فحص نتائج الفرق والأخبار والغيابات والتشكيلات عبر الإنترنت…";
+  statusEl.textContent="يبحث GPT-OSS عن آخر أخبار الفرق والغيابات والتشكيلات، ثم يقارن Gemini وQwen التوقعات…";
   analyzeBtn.disabled=true;
   try{
     const response=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({matches:currentMatches})});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"حدث خطأ أثناء التحليل.");
     renderAnalysis(data);
-    statusEl.textContent="اكتمل التحليل: "+data.validModels+" من 5 نماذج.";
+    statusEl.textContent="اكتمل التحليل: "+data.validModels+" من "+data.totalModels+" نماذج.";
   }catch(error){statusEl.textContent=error.message;}
   finally{analyzeBtn.disabled=false;}
 });
