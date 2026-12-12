@@ -35,16 +35,8 @@ function cleanText(value){
     .replace(/&uacute;/gi,"ú").replace(/&ntilde;/gi,"ñ")
     .replace(/\s+/g," ").trim();
 }
-async function fetchQuinielaFixtures(){
-  const sourceUrl="https://www.combinacionganadora.com/quiniela/";
-  const response=await fetch(sourceUrl,{
-    headers:{"User-Agent":"Mozilla/5.0 (compatible; QuinielaAICouncil/1.0)","Accept":"text/html"},
-    signal:AbortSignal.timeout(8000)
-  });
-  if(!response.ok)throw new Error("تعذر جلب جدول Quiniela من Combinación Ganadora ("+response.status+").");
-  const html=await response.text();
+async function parseFixturesFromHtml(html,sourceUrl){
   const tables=[...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)];
-  let matches=[];
   for(const table of tables){
     const rows=[...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
     const candidate=[];
@@ -55,17 +47,69 @@ async function fetchQuinielaFixtures(){
       if(!Number.isInteger(number)||number<1||number>15)continue;
       const teams=cells[1].split(/\s*-\s*/);
       if(teams.length<2||!teams[0]||!teams[1])continue;
-      candidate.push({number,home:teams[0].trim(),away:teams.slice(1).join(" - ").trim(),date:"",time:cells[2]||"Por confirmar"});
+      const raw=cells[2]||"Por confirmar";
+      candidate.push({number,home:teams[0].trim(),away:teams.slice(1).join(" - ").trim(),date:"",time:/\d{1,2}:\d{2}/.test(raw)?raw:"Por confirmar"});
     }
-    if(candidate.length===15){matches=candidate;break;}
+    if(candidate.length===15)return candidate;
   }
-  if(matches.length!==15)throw new Error("المصدر لم يُرجع 15 مباراة كاملة؛ لم نستخدم قائمة ناقصة.");
-  const pageText=cleanText(html);
-  const dateMatch=pageText.match(/(?:Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo),?\s+\d{1,2}\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+\d{4}/i);
-  const roundMatch=pageText.match(/Jornada\s*(\d+)/i);
+  return null;
+}
+async function fetchJinaFixtures(){
+  const url="https://r.jina.ai/http://www.combinacionganadora.com/quiniela/";
+  const response=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0","Accept":"text/plain"},signal:AbortSignal.timeout(18000)});
+  if(!response.ok)throw new Error("تعذر الوصول إلى نسخة القراءة السريعة ("+response.status+").");
+  const text=await response.text();
+  const start=text.lastIndexOf("# La Quiniela");
+  const section=start>=0?text.slice(start):text;
+  const lines=section.split(/\r?\n/);
+  const matches=[];
+  for(let i=0;i<lines.length;i++){
+    const row=lines[i].trim().match(/^(\d{1,2})\s+(.+)$/);
+    if(!row)continue;
+    const number=Number(row[1]);
+    if(number<1||number>15)continue;
+    let teamText=row[2].replace(/\*\*.*$/,"").trim();
+    teamText=teamText.replace(/\s+(?:Sáb\.|Dom\.|Lun\.|Mar\.|Mié\.|Jue\.|Vie\.)$/i,"").trim();
+    const dash=teamText.indexOf("-");
+    if(dash<1)continue;
+    let time="Por confirmar";
+    const next=(lines[i+1]||"").trim();
+    const timeMatch=next.match(/^(\d{1,2}:\d{2})/);
+    if(timeMatch)time=timeMatch[1];
+    if(/^\*\*\d{1,2}'/.test(next))time="En directo";
+    matches.push({number,home:teamText.slice(0,dash).trim(),away:teamText.slice(dash+1).trim(),date:"",time});
+  }
+  const unique=[...new Map(matches.map(m=>[m.number,m])).values()].sort((a,b)=>a.number-b.number);
+  if(unique.length!==15)throw new Error("لم نستطع استخراج المباريات الخمس عشرة من المصدر.");
+  const dateMatch=section.match(/(?:Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo),?\s+\d{1,2}\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+\d{4}/i);
   const date=dateMatch?dateMatch[0]:"";
-  matches=matches.map(m=>({...m,date}));
-  return {round:roundMatch?Number(roundMatch[1]):null,season:null,matches,source:"Combinación Ganadora",sourceUrl,updatedAt:new Date().toISOString()};
+  return {round:null,season:null,matches:unique.map(m=>({...m,date})),source:"Combinación Ganadora · lectura optimizada",sourceUrl:"https://www.combinacionganadora.com/quiniela/",updatedAt:new Date().toISOString()};
+}
+async function fetchQuinielaFixtures(){
+  const sourceUrl="https://www.combinacionganadora.com/quiniela/";
+  try{
+    const response=await fetch(sourceUrl,{
+      headers:{
+        "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language":"es-ES,es;q=0.9,en;q=0.8",
+        "Referer":"https://www.google.com/"
+      },
+      signal:AbortSignal.timeout(6000)
+    });
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const html=await response.text();
+    const matches=await parseFixturesFromHtml(html,sourceUrl);
+    if(!matches)throw new Error("Formato HTML غير متوقع");
+    const pageText=cleanText(html);
+    const dateMatch=pageText.match(/(?:Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo),?\s+\d{1,2}\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+\d{4}/i);
+    const roundMatch=pageText.match(/Jornada\s*(\d+)/i);
+    const date=dateMatch?dateMatch[0]:"";
+    return {round:roundMatch?Number(roundMatch[1]):null,season:null,matches:matches.map(m=>({...m,date})),source:"Combinación Ganadora",sourceUrl,updatedAt:new Date().toISOString()};
+  }catch(primaryError){
+    const fallback=await fetchJinaFixtures();
+    return {...fallback,primarySourceNote:primaryError.message};
+  }
 }
 app.get("/api/quiniela/current",async(_req,res)=>{
   try{
