@@ -280,7 +280,7 @@ app.post("/api/analyze",async(req,res)=>{
   for(const entry of models.filter(x=>x!==searchEntry)){
     try{
       const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:500});
-      const answer=parseAnswer(raw);
+      const answer=parseAnswer(raw,matches.length);
       results.push({name:entry.name,model:entry.model,answer,error:null,webSearch:false});
     }catch(error){results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:false});}
   }
