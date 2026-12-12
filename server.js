@@ -224,7 +224,7 @@ function analysisPrompt(matches,sharedResearch){
   let prompt="أنت محلل Quiniela إسبانية. حلل المباريات الـ15 باختصار وبأدلة متاحة. لا تختلق معلومات أو إصابات أو تشكيلات. إذا لم تتوفر معلومة قل غير متوفر. راعِ الفورمة الحديثة، الأرض والخارج، المواجهات، الغيابات المؤكدة، الترتيب والدوافع. أعط احتمالات 1 وX و2 مجموعها 100 لكل مباراة.\n";
   prompt+="المباريات:\n"+fixtures+"\n";
   if(sharedResearch)prompt+="ملخص تحليلات المجلس:\n"+sharedResearch.slice(0,5000)+"\n";
-  prompt+="أعد JSON فقط، مختصراً، بهذا الشكل: {\\"summary\\":\\"خلاصة قصيرة\\",\\"matches\\":[{\\"number\\":1,\\"p1\\":45,\\"px\\":28,\\"p2\\":27,\\"confidence\\":\\"متوسطة\\",\\"recent_form\\":\\"مختصر\\",\\"home_away\\":\\"مختصر\\",\\"h2h\\":\\"مختصر\\",\\"injuries\\":\\"مؤكد أو غير متوفر\\",\\"lineup\\":\\"غير متوفر إن لم يتأكد\\",\\"tactics\\":\\"مختصر\\",\\"motivation\\":\\"مختصر\\",\\"stats\\":\\"مختصر\\",\\"reasoning\\":\\"سبب مختصر\\",\\"uncertainties\\":\\"مختصر\\",\\"sources\\":[]}]} . يجب أن تضم matches خمسة عشر عنصراً بالضبط.";
+  prompt+="أعد JSON فقط وبأقل كلمات ممكنة بهذا الشكل: {\\"summary\\":\\"خلاصة من جملة واحدة\\",\\"matches\\":[{\\"number\\":1,\\"p1\\":45,\\"px\\":28,\\"p2\\":27,\\"confidence\\":\\"متوسطة\\",\\"reasoning\\":\\"سبب مختصر جداً\\",\\"uncertainties\\":\\"أهم شك أو غير متوفر\\",\\"sources\\":[]}]} . لا تضف حقولاً أخرى. يجب أن تضم matches خمسة عشر عنصراً بالضبط، ومجموع الاحتمالات 100 لكل مباراة.";
   return prompt;
 }
 
@@ -235,8 +235,8 @@ async function askModel(entry,prompt,{webSearch=false}={}){
   const url=isMeta?"https://api.meta.ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
   const headers={"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"};
   if(!isMeta){headers["HTTP-Referer"]=process.env.APP_URL||"https://quiniela-ai-council.onrender.com";headers["X-Title"]="Quiniela AI Council";}
-  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2,max_tokens:1200};
-  if(!isMeta&&webSearch)body.tools=[{type:"openrouter:web_search",parameters:{engine:"exa",max_results:4,max_total_results:15,max_uses:3,search_context_size:"medium"}}];
+  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2,max_tokens:1000};
+  if(!isMeta&&webSearch)body.tools=[{type:"openrouter:web_search",parameters:{engine:"exa",max_results:2,max_total_results:4,max_uses:1,search_context_size:"low"}}];
   const response=await fetch(url,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error?.message||"Provider error "+response.status);
