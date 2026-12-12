@@ -59,6 +59,10 @@ function renderMatches(matches){
   for(const match of matches){
     const row=el("div","match");
     row.append(el("strong","",match.number+"."),el("span","fixture-teams",match.home+"  ×  "+match.away),el("small","muted",[match.date,match.time].filter(Boolean).join(" · ")));
+    const test=el("button","small-button","اختبار هذه المباراة");
+    test.type="button";
+    test.addEventListener("click",()=>analyzeSingleMatch(match,test));
+    row.append(test);
     root.append(row);
   }
 }
@@ -82,6 +86,17 @@ async function loadFixtures(){
     roundInfo.textContent="لم يتم تحميل الجولة.";
     statusEl.textContent=error.message+" يمكنك إعادة المحاولة.";
   }
+}
+
+async function analyzeSingleMatch(match,button){
+  button.disabled=true;statusEl.textContent="يجري اختبار مباراة واحدة بحد أقصى 500 token لكل نموذج…";
+  try{
+    const response=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({matches:[match]})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"فشل الاختبار.");
+    renderAnalysis(data);statusEl.textContent="انتهى اختبار المباراة: "+data.validModels+" من "+data.totalModels+" نماذج نجحت.";
+    document.querySelector("#output").scrollIntoView({behavior:"smooth",block:"start"});
+  }catch(error){statusEl.textContent=error.message;}
+  finally{button.disabled=false;}
 }
 
 function addField(parent,label,value){
