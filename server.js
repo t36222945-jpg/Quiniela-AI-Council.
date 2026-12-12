@@ -240,7 +240,11 @@ async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=
   if(!response.ok)throw new Error(data.error?.message||"OpenRouter API error "+response.status);
   const output=data.choices?.[0]?.message?.content;
   const text=typeof output==="string"?output:Array.isArray(output)?output.map(part=>part.text||"").join(""):"";
-  if(!text.trim())throw new Error("OpenRouter لم يرجع نتيجة نصية.");
+  if(!text.trim()){
+    const choice=data.choices?.[0]||{};
+    const message=choice.message||{};
+    throw new Error("استجابة فارغة من OpenRouter؛ finish_reason="+String(choice.finish_reason||"غير معروف")+"؛ message_fields="+Object.keys(message).join(",")+"؛ content_type="+typeof output+"؛ usage="+JSON.stringify(data.usage||{}));
+  }
   return text.trim();
 }
 async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
