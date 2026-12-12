@@ -35,3 +35,16 @@ Node.js 20+:
 اضبط `OPENROUTER_API_KEY` في Environment Variables. افحص `/api/health` لمعرفة حالة الإعداد، و`/api/providers/test` لاختبار النماذج الخمسة بطلب قصير لكل نموذج.
 
 التحليل احتمالي ولا يضمن نتائج المراهنات. راجع المصادر والتشكيلات والغيابات قبل اتخاذ أي قرار.
+
+
+## Experimental probability aggregation (branch: experiment/probability-engine)
+
+This branch changes the council aggregation from a simple arithmetic mean to a normalized median ensemble. Each model's 1/X/2 values are normalized before aggregation, so harmless rounding does not invalidate a report. The interface displays the strongest median outcome, the gap to the second outcome, and average model disagreement.
+
+The signal is deliberately conservative: fewer than three valid model reports, a weak leading probability, a narrow gap, or high disagreement marks the match as unsuitable for a confident single pick. This is a decision-support heuristic, not a calibrated probability model and not a promise of profit.
+
+Important limitations before production use:
+- The current analysis still depends on the models' own research and may contain incomplete or stale information.
+- No verified historical match database, xG feed, bookmaker-odds feed, Elo ratings, or backtest is connected yet.
+- Do not interpret the displayed confidence labels as statistically calibrated until a walk-forward backtest has been run on past Quiniela rounds without data leakage.
+- Keep the production `main` branch unchanged until syntax checks, API tests, and historical validation pass.
