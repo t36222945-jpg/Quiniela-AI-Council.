@@ -94,7 +94,7 @@ function renderAnalysis(data){
   output.hidden=false;
   const summary=document.querySelector("#consensus");
   summary.replaceChildren();
-  const intro=el("p","muted","متوسط احتمالات النماذج الخمسة المدفوعة الناجحة: "+data.validModels+" من "+data.totalModels+". يستخدم المجلس GPT-6.3 Astra وClaude Opus 5.5 وGrok 4.7 وGemini 3.8 Flash وMuse Spark 1.3. البحث المباشر مفعّل في نموذج GPT عبر OpenRouter.");
+  const intro=el("p","muted","تجميع وسيط احتمالات النماذج الناجحة (أقل تأثراً بالتوقعات المتطرفة): "+data.validModels+" من "+data.totalModels+". يستخدم المجلس GPT-6.3 Astra وClaude Opus 5.5 وGrok 4.7 وGemini 3.8 Flash وMuse Spark 1.3. البحث المباشر مفعّل في نموذج GPT عبر OpenRouter.");
   summary.append(intro);
   const matchList=document.querySelector("#matchAnalysis");
   matchList.replaceChildren();
@@ -108,6 +108,16 @@ function renderAnalysis(data){
       grid.append(metric);
     }
     card.append(grid);
+    const pickLabels={p1:"1 · فوز صاحب الأرض",px:"X · تعادل",p2:"2 · فوز الضيف"};
+    const signal=el("div","metric");
+    signal.append(
+      el("b","", "الاختيار الأقوى: "+(pickLabels[match.pick]||"غير محدد")),
+      el("span","", "احتماله الوسطي "+pct(match.topProbability||0)+" · الثقة "+(match.confidence||"غير محددة"))
+    );
+    card.append(signal);
+    const uncertainty=el("p","muted","الفارق عن ثاني احتمال: "+Number(match.margin||0).toFixed(1)+" نقطة · اختلاف النماذج: "+(match.disagreement===null?"غير متاح":Number(match.disagreement).toFixed(1)+" نقطة"));
+    card.append(uncertainty);
+    card.append(el("p",match.confidence==="منخفضة"||match.confidence==="بيانات غير كافية"?"error":"muted",match.signal||""));
     const reports=match.reports||[];
     for(const report of reports){
       const details=el("details","model-detail");
