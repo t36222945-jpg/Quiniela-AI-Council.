@@ -1,14 +1,26 @@
 # Quiniela AI Council
 
-Multi-model football analysis assistant for Spanish Quiniela. Progressive Web App (PWA) built with Node.js and Express; uses OpenRouter to query configurable models.
+A mobile-friendly Progressive Web App (PWA) for multi-model analysis of Spanish Quiniela fixtures.
+
+## Models
+- OpenAI, Claude, Gemini and Grok through OpenRouter.
+- Meta Muse Spark 1.3 through Meta Model API directly.
 
 ## Setup
-1. Copy `.env.example` to `.env` and set `OPENROUTER_API_KEY`.
-2. Run `npm install` and `npm start` with Node.js 20+.
-3. Deploy to a Node.js host with HTTPS and set `OPENROUTER_API_KEY` as a secret environment variable.
-4. Open the deployed URL in Chrome on Android and choose Install app / Add to Home screen.
+Requires Node.js 20+.
 
-## Current scope
-Enter 1–15 fixtures manually. The app asks the configured models for 1/X/2 probabilities and computes a simple mean of successful responses. It does not yet fetch fixtures, injuries, lineups, odds or live statistics. Mistral is a temporary stand-in for Muse; it is not Muse.
+1. Copy `.env.example` to `.env`.
+2. Add `OPENROUTER_API_KEY` and `META_MODEL_API_KEY` to the environment.
+3. Run `npm install` then `npm start`.
+4. Deploy to a Node.js host with HTTPS and set both API keys as secret environment variables.
 
-Never commit API keys. Model IDs may need updating based on current provider availability. Predictions are estimates, not guarantees.
+## Android
+Open the deployed HTTPS URL in Chrome and choose Install app / Add to Home screen.
+
+## Current scope and limitations
+- Enter 1–15 fixtures manually.
+- The app asks the four OpenRouter models and Meta Muse Spark for 1/X/2 probabilities, then calculates a simple average of successful responses.
+- It does not yet fetch fixtures, injuries, lineups, odds or live statistics.
+- The consensus is not a calibrated statistical probability or a guarantee of results.
+- Model availability and pricing can change. Check the provider dashboards.
+- Never put API keys in frontend files or commit a real `.env` file.
