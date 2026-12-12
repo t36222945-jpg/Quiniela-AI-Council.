@@ -7,9 +7,9 @@ app.use(express.static("public"));
 
 const openRouterModels=[
   ["OpenAI",process.env.MODEL_OPENAI||"openai/gpt-4.1"],
-  ["Claude",process.env.MODEL_CLAUDE||"anthropic/claude-sonnet-4"],
-  ["Gemini",process.env.MODEL_GEMINI||"google/gemini-2.5-pro"],
-  ["Grok",process.env.MODEL_GROK||"x-ai/grok-3"]
+  ["Claude",process.env.MODEL_CLAUDE||"anthropic/claude-sonnet-5.5"],
+  ["Gemini",process.env.MODEL_GEMINI||"google/gemini-3.5-flash"],
+  ["Grok",process.env.MODEL_GROK||"x-ai/grok-4.7"]
 ];
 const museModel=process.env.MODEL_MUSE||"muse-spark-1.3";
 const openModels=openRouterModels.map(([name,model])=>({name,model,provider:"openrouter"}));
@@ -182,7 +182,7 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
       method:"POST",
       headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://quiniela-ai-council.onrender.com","X-Title":"Quiniela AI Council"},
-      body:JSON.stringify({model:process.env.MODEL_IMAGE_READER||"google/gemini-2.5-flash",messages:[{role:"user",content:[{type:"text",text:prompt},{type:"image_url",image_url:{url:image}}]}],temperature:0,max_tokens:3000}),
+      body:JSON.stringify({model:process.env.MODEL_IMAGE_READER||"google/gemini-3.5-flash",messages:[{role:"user",content:[{type:"text",text:prompt},{type:"image_url",image_url:{url:image}}]}],temperature:0,max_tokens:3000}),
       signal:AbortSignal.timeout(90000)
     });
     const data=await response.json();
@@ -190,7 +190,7 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     const content=data.choices?.[0]?.message?.content;
     if(typeof content!=="string"||!content.trim())throw new Error("لم يرجع نموذج قراءة الصور نتيجة.");
     const matches=parseFixtureImageAnswer(content);
-    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-2.5-flash"});
+    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-3.5-flash"});
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
