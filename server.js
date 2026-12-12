@@ -183,12 +183,12 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
-function parseAnswer(content){
+function parseAnswer(content,expectedCount=15){
   const match=content.match(/\{[\s\S]*\}/);
   if(!match)return null;
   try{
     const x=JSON.parse(match[0]);
-    if(!Array.isArray(x.matches)||x.matches.length!==15)return null;
+    if(!Array.isArray(x.matches)||x.matches.length!==expectedCount)return null;
     const matches=x.matches.map((m,i)=>{
       const p=[m.p1,m.px,m.p2].map(Number);
       if(!p.every(v=>Number.isFinite(v)&&v>=0&&v<=100))return null;
@@ -210,10 +210,10 @@ function parseAnswer(content){
 
 function analysisPrompt(matches,sharedResearch){
   const fixtures=matches.map(m=>m.number+". "+m.home+" ضد "+m.away).join("\n");
-  let prompt="أنت محلل Quiniela إسبانية. حلل المباريات الـ15 باختصار وبأدلة متاحة. لا تختلق معلومات أو إصابات أو تشكيلات. إذا لم تتوفر معلومة قل غير متوفر. راعِ الفورمة الحديثة، الأرض والخارج، المواجهات، الغيابات المؤكدة، الترتيب والدوافع والإحصائيات. استخدم البحث المباشر إن كان متاحاً. لا تدّعِ أنك تحققت من خبر لا تملك مصدراً له، وضع روابط المصادر التي استخدمتها فعلاً. أعط احتمالات 1 وX و2 مجموعها 100 لكل مباراة.\n";
+  let prompt="أنت محلل Quiniela. حلل المباريات المحددة فقط. لا تخترع أخباراً أو إصابات أو تشكيلات. أعط احتمالات 1/X/2 مجموعها 100، وسبباً قصيراً جداً ودرجة ثقة. لا تذكر معلومة غير متاحة كحقيقة. استخدم البحث المباشر إن توفر.\n";
   prompt+="المباريات:\n"+fixtures+"\n";
-  if(sharedResearch)prompt+="ملخص البحث المباشر الذي جمعه نموذج Groq:\n"+sharedResearch.slice(0,5000)+"\n";
-  prompt+=`أعد JSON فقط وبأقل كلمات ممكنة بهذا الشكل: {"summary":"خلاصة من جملة واحدة","matches":[{"number":1,"p1":45,"px":28,"p2":27,"confidence":"متوسطة","recent_form":"آخر النتائج","home_away":"أداء الأرض والخارج","h2h":"المواجهات المباشرة","injuries":"الغيابات المؤكدة أو غير متوفر","lineup":"التشكيلة أو غير متوفر","tactics":"ملاحظة تكتيكية قصيرة","motivation":"الترتيب والدوافع","stats":"إحصائية موثوقة أو غير متوفر","reasoning":"سبب مختصر جداً","uncertainties":"أهم شك","sources":["https://..."]}]} . لا تضف حقولاً أخرى. يجب أن تضم matches خمسة عشر عنصراً بالضبط، ومجموع p1 وpx وp2 يساوي 100 لكل مباراة. لا تضع إلا روابط مصادر حقيقية استخدمتها فعلاً، وإلا اترك sources فارغة.`;
+  if(sharedResearch)prompt+="ملخص البحث المتاح:\n"+sharedResearch.slice(0,1400)+"\n";
+  prompt+=`أعد JSON فقط دون Markdown بهذا الشكل: {"summary":"جملة قصيرة","matches":[{"number":1,"p1":45,"px":28,"p2":27,"confidence":"متوسطة","reasoning":"سبب قصير جداً","sources":[]}]} . أعد ${matches.length} عناصر بالضبط وبنفس ترتيب المباريات. مجموع الاحتمالات 100 لكل مباراة. لا تضف حقولاً أخرى ولا تخترع روابط.`;
   return prompt;
 }
 
@@ -263,23 +263,23 @@ app.get("/api/providers/test",async(_req,res)=>{
 
 app.post("/api/analyze",async(req,res)=>{
   const matches=req.body?.matches;
-  if(!Array.isArray(matches)||matches.length!==15||matches.some((m,i)=>Number(m.number)!==i+1||typeof m.home!=="string"||typeof m.away!=="string"||!m.home.trim()||!m.away.trim()))
-    return res.status(400).json({error:"يلزم إرسال مباريات الجولة الخمس عشرة بالترتيب الصحيح."});
+  if(!Array.isArray(matches)||![1,15].includes(matches.length)||matches.some(m=>Number(m.number)<1||Number(m.number)>15||typeof m.home!=="string"||typeof m.away!=="string"||!m.home.trim()||!m.away.trim()))
+    return res.status(400).json({error:"أرسل مباراة واحدة للاختبار أو المباريات الخمس عشرة للجولة."});
   res.setTimeout(240000);
   const results=[];
   const searchEntry=models.find(x=>x.webSearch);
   let sharedResearch="";
   if(searchEntry){
     try{
-      const raw=await askModel(searchEntry,analysisPrompt(matches,""),{webSearch:true,maxTokens:1400});
-      const answer=parseAnswer(raw);
+      const raw=await askModel(searchEntry,analysisPrompt(matches,""),{webSearch:true,maxTokens:500});
+      const answer=parseAnswer(raw,matches.length);
       results.push({name:searchEntry.name,model:searchEntry.model,answer,error:null,webSearch:true});
-      sharedResearch=raw.slice(0,6500);
+      sharedResearch=raw.slice(0,1400);
     }catch(error){results.push({name:searchEntry.name,model:searchEntry.model,answer:null,error:error.message,webSearch:true});}
   }
   for(const entry of models.filter(x=>x!==searchEntry)){
     try{
-      const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:1100});
+      const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:500});
       const answer=parseAnswer(raw);
       results.push({name:entry.name,model:entry.model,answer,error:null,webSearch:false});
     }catch(error){results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:false});}
