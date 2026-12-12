@@ -191,9 +191,12 @@ function parseAnswer(content,expectedCount=15){
     if(!Array.isArray(x.matches)||x.matches.length!==expectedCount)return null;
     const matches=x.matches.map((m,i)=>{
       const p=[m.p1,m.px,m.p2].map(Number);
-      if(!p.every(v=>Number.isFinite(v)&&v>=0&&v<=100))return null;
+      const total=p.reduce((sum,v)=>sum+v,0);
+      if(!p.every(v=>Number.isFinite(v)&&v>=0&&v<=100)||total<70||total>130)return null;
+      const normalized=p.map(v=>Math.round(v*100/total));
+      normalized[2]=100-normalized[0]-normalized[1];
       return {
-        number:Number(m.number)||i+1,p1:p[0],px:p[1],p2:p[2],
+        number:Number(m.number)||i+1,p1:normalized[0],px:normalized[1],p2:normalized[2],
         confidence:m.confidence||"غير محدد",
         recent_form:m.recent_form||"غير متوفر",home_away:m.home_away||"غير متوفر",
         h2h:m.h2h||"غير متوفر",injuries:m.injuries||"غير متوفر",
