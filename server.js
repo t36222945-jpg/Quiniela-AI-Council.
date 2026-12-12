@@ -5,21 +5,16 @@ const app=express();
 app.use(express.json({limit:"12mb"}));
 app.use(express.static("public"));
 
-const openRouterModels=[
-  ["OpenAI",process.env.MODEL_OPENAI||"openai/gpt-4.1"],
-  ["Claude",process.env.MODEL_CLAUDE||"anthropic/claude-sonnet-5.5"],
-  ["Gemini",process.env.MODEL_GEMINI||"google/gemini-3.5-flash"],
-  ["Grok",process.env.MODEL_GROK||"x-ai/grok-4.7"]
+const models=[
+  {name:"Groq GPT-OSS 120B · بحث ويب",model:process.env.GROQ_SEARCH_MODEL||"openai/gpt-oss-120b",provider:"groq",webSearch:true},
+  {name:"Google Gemini 3.8 Flash",model:process.env.GEMINI_MODEL||"gemini-3.8-flash",provider:"gemini"},
+  {name:"Groq Qwen 3.8 27B",model:process.env.GROQ_REVIEW_MODEL||"qwen/qwen3.8-27b",provider:"groq"}
 ];
-const museModel=process.env.MODEL_MUSE||"muse-spark-1.3";
-const openModels=openRouterModels.map(([name,model])=>({name,model,provider:"openrouter"}));
-const muse={name:"Meta Muse Spark",model:museModel,provider:"meta"};
-const models=[...openModels,muse];
 
 app.get("/api/health",(_req,res)=>res.json({
   ok:true,
-  configured:{openrouter:!!process.env.OPENROUTER_API_KEY,meta:!!process.env.META_MODEL_API_KEY},
-  models:models.map(({name,model,provider})=>({name,model,provider}))
+  configured:{gemini:!!process.env.GEMINI_API_KEY,groq:!!process.env.GROQ_API_KEY},
+  models:models.map(({name,model,provider,webSearch})=>({name,model,provider,webSearch:!!webSearch}))
 }));
 
 let fixtureCache={at:0,data:null};
@@ -177,18 +172,10 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     const allowed=["image/jpeg","image/png","image/webp"];
     const mime=String(mimeType||image.slice(5,image.indexOf(";")));
     if(!allowed.includes(mime))return res.status(400).json({error:"الصيغ المدعومة: JPG وPNG وWEBP."});
-    if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"مفتاح OpenRouter غير مضبوط."});
-    const prompt="اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {\"matches\":[{\"number\":1,\"home\":\"اسم صاحب الأرض\",\"away\":\"اسم الضيف\",\"date\":\"\",\"time\":\"\"}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.";
-    const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
-      method:"POST",
-      headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://quiniela-ai-council.onrender.com","X-Title":"Quiniela AI Council"},
-      body:JSON.stringify({model:process.env.MODEL_IMAGE_READER||"google/gemini-3.5-flash",messages:[{role:"user",content:[{type:"text",text:prompt},{type:"image_url",image_url:{url:image}}]}],temperature:0,max_tokens:3000}),
-      signal:AbortSignal.timeout(90000)
-    });
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error?.message||"فشل تحليل الصورة ("+response.status+").");
-    const content=data.choices?.[0]?.message?.content;
-    if(typeof content!=="string"||!content.trim())throw new Error("لم يرجع نموذج قراءة الصور نتيجة.");
+    if(!process.env.GEMINI_API_KEY)return res.status(503).json({error:"أضف GEMINI_API_KEY في إعدادات Render أولاً."});
+    const prompt="اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {\\"matches\\":[{\\"number\\":1,\\"home\\":\\"اسم صاحب الأرض\\",\\"away\\":\\"اسم الضيف\\",\\"date\\":\\"\\",\\"time\\":\\"\\"}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.";
+    const base64=image.slice(image.indexOf(",")+1);
+    const content=await askGemini(prompt,{image:{mimeType:mime,data:base64},maxOutputTokens:3000});
     const matches=parseFixtureImageAnswer(content);
     res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-3.5-flash"});
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
@@ -221,62 +208,90 @@ function parseAnswer(content){
 
 function analysisPrompt(matches,sharedResearch){
   const fixtures=matches.map(m=>m.number+". "+m.home+" ضد "+m.away).join("\n");
-  let prompt="أنت محلل Quiniela إسبانية. حلل المباريات الـ15 باختصار وبأدلة متاحة. لا تختلق معلومات أو إصابات أو تشكيلات. إذا لم تتوفر معلومة قل غير متوفر. راعِ الفورمة الحديثة، الأرض والخارج، المواجهات، الغيابات المؤكدة، الترتيب والدوافع. أعط احتمالات 1 وX و2 مجموعها 100 لكل مباراة.\n";
+  let prompt="أنت محلل Quiniela إسبانية. حلل المباريات الـ15 باختصار وبأدلة متاحة. لا تختلق معلومات أو إصابات أو تشكيلات. إذا لم تتوفر معلومة قل غير متوفر. راعِ الفورمة الحديثة، الأرض والخارج، المواجهات، الغيابات المؤكدة، الترتيب والدوافع والإحصائيات. استخدم البحث المباشر إن كان متاحاً. لا تدّعِ أنك تحققت من خبر لا تملك مصدراً له، وضع روابط المصادر التي استخدمتها فعلاً. أعط احتمالات 1 وX و2 مجموعها 100 لكل مباراة.\n";
   prompt+="المباريات:\n"+fixtures+"\n";
-  if(sharedResearch)prompt+="ملخص تحليلات المجلس:\n"+sharedResearch.slice(0,5000)+"\n";
+  if(sharedResearch)prompt+="ملخص البحث المباشر الذي جمعه نموذج Groq:\n"+sharedResearch.slice(0,5000)+"\n";
   prompt+="أعد JSON فقط وبأقل كلمات ممكنة بهذا الشكل: {\\"summary\\":\\"خلاصة من جملة واحدة\\",\\"matches\\":[{\\"number\\":1,\\"p1\\":45,\\"px\\":28,\\"p2\\":27,\\"confidence\\":\\"متوسطة\\",\\"reasoning\\":\\"سبب مختصر جداً\\",\\"uncertainties\\":\\"أهم شك أو غير متوفر\\",\\"sources\\":[]}]} . لا تضف حقولاً أخرى. يجب أن تضم matches خمسة عشر عنصراً بالضبط، ومجموع الاحتمالات 100 لكل مباراة.";
   return prompt;
 }
 
-async function askModel(entry,prompt,{webSearch=false}={}){
-  const isMeta=entry.provider==="meta";
-  const apiKey=isMeta?process.env.META_MODEL_API_KEY:process.env.OPENROUTER_API_KEY;
-  if(!apiKey)throw new Error(isMeta?"META_MODEL_API_KEY غير مضبوط":"OPENROUTER_API_KEY غير مضبوط");
-  const url=isMeta?"https://api.meta.ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
-  const headers={"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"};
-  if(!isMeta){headers["HTTP-Referer"]=process.env.APP_URL||"https://quiniela-ai-council.onrender.com";headers["X-Title"]="Quiniela AI Council";}
-  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2,max_tokens:1000};
-  if(!isMeta&&webSearch)body.tools=[{type:"openrouter:web_search",parameters:{engine:"exa",max_results:2,max_total_results:4,max_uses:1,search_context_size:"low"}}];
-  const response=await fetch(url,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
+async function askGemini(prompt,{image=null,maxOutputTokens=1000}={}){
+  const key=process.env.GEMINI_API_KEY;
+  if(!key)throw new Error("GEMINI_API_KEY غير مضبوط في Render.");
+  const parts=[{text:prompt}];
+  if(image)parts.push({inlineData:{mimeType:image.mimeType,data:image.data}});
+  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(process.env.GEMINI_MODEL||"gemini-3.8-flash")+":generateContent?key="+encodeURIComponent(key),{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,maxOutputTokens,responseMimeType:"application/json"}}),
+    signal:AbortSignal.timeout(120000)
+  });
   const data=await response.json();
-  if(!response.ok)throw new Error(data.error?.message||"Provider error "+response.status);
-  const content=data.choices?.[0]?.message?.content||"";
-  if(!content)throw new Error("لم يرجع النموذج نصاً.");
-  return content;
+  if(!response.ok)throw new Error(data.error?.message||"Gemini API error "+response.status);
+  const output=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
+  if(!output)throw new Error("Gemini لم يرجع نتيجة نصية.");
+  return output;
 }
+async function askGroq(entry,prompt,{webSearch=false,maxTokens=1000}={}){
+  const key=process.env.GROQ_API_KEY;
+  if(!key)throw new Error("GROQ_API_KEY غير مضبوط في Render.");
+  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:entry.model.includes("gpt-oss")?1:0.2,max_completion_tokens:maxTokens};
+  if(webSearch)body.tools=[{type:"browser_search"}];
+  const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+    method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(180000)
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error?.message||"Groq API error "+response.status);
+  const output=data.choices?.[0]?.message?.content||"";
+  if(typeof output!=="string"||!output.trim())throw new Error("Groq لم يرجع نتيجة نصية.");
+  return output;
+}
+async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
+  if(entry.provider==="gemini")return askGemini(prompt,{maxOutputTokens:maxTokens});
+  if(entry.provider==="groq")return askGroq(entry,prompt,{webSearch,maxTokens});
+  throw new Error("مزود غير معروف: "+entry.provider);
+}
+app.get("/api/providers/test",async(_req,res)=>{
+  const checks=[];
+  for(const entry of models){
+    try{
+      const answer=await askModel(entry,"أجب بكلمة OK فقط.",{webSearch:false,maxTokens:40});
+      checks.push({name:entry.name,model:entry.model,ok:!!answer,error:null});
+    }catch(error){checks.push({name:entry.name,model:entry.model,ok:false,error:error.message});}
+  }
+  res.json({ok:checks.every(x=>x.ok),checks});
+});
 
 app.post("/api/analyze",async(req,res)=>{
   const matches=req.body?.matches;
   if(!Array.isArray(matches)||matches.length!==15||matches.some((m,i)=>Number(m.number)!==i+1||typeof m.home!=="string"||typeof m.away!=="string"||!m.home.trim()||!m.away.trim()))
     return res.status(400).json({error:"يلزم إرسال مباريات الجولة الخمس عشرة بالترتيب الصحيح."});
   res.setTimeout(240000);
-  const prompt=analysisPrompt(matches,"");
-  const openResults=[];
-  for(const entry of openModels){
+  const results=[];
+  const searchEntry=models.find(x=>x.webSearch);
+  let sharedResearch="";
+  if(searchEntry){
     try{
-      const answer=parseAnswer(await askModel(entry,prompt,{webSearch:entry.name==="Gemini"}));
-      openResults.push({name:entry.name,model:entry.model,answer,error:null});
-    }catch(e){openResults.push({name:entry.name,model:entry.model,answer:null,error:e.message});}
+      const raw=await askModel(searchEntry,analysisPrompt(matches,""),{webSearch:true,maxTokens:1400});
+      const answer=parseAnswer(raw);
+      results.push({name:searchEntry.name,model:searchEntry.model,answer,error:null,webSearch:true});
+      sharedResearch=raw.slice(0,6500);
+    }catch(error){results.push({name:searchEntry.name,model:searchEntry.model,answer:null,error:error.message,webSearch:true});}
   }
-  const researchContext=openResults.filter(x=>x.answer).map(x=>
-    x.name+": "+JSON.stringify(x.answer.matches.map(m=>({
-      number:m.number,form:m.recent_form,home_away:m.home_away,h2h:m.h2h,
-      injuries:m.injuries,lineup:m.lineup,tactics:m.tactics,motivation:m.motivation,
-      stats:m.stats,uncertainties:m.uncertainties,sources:m.sources
-    })))
-  ).join("\n").slice(0,42000);
-  let museResult;
-  try{
-    museResult={name:muse.name,model:muse.model,answer:parseAnswer(await askModel(muse,analysisPrompt(matches,researchContext))),error:null};
-  }catch(e){museResult={name:muse.name,model:muse.model,answer:null,error:e.message};}
-  const results=[...openResults,museResult];
+  for(const entry of models.filter(x=>x!==searchEntry)){
+    try{
+      const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:1100});
+      const answer=parseAnswer(raw);
+      results.push({name:entry.name,model:entry.model,answer,error:null,webSearch:false});
+    }catch(error){results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:false});}
+  }
   const valid=results.filter(x=>x.answer);
   const consensus={matches:matches.map((fixture,i)=>{
     const reports=valid.map(x=>({model:x.name,...x.answer.matches[i]}));
     const avg=key=>reports.length?reports.reduce((sum,x)=>sum+x[key],0)/reports.length:null;
     return {...fixture,p1:avg("p1"),px:avg("px"),p2:avg("p2"),reports};
   })};
-  res.json({results,consensus,validModels:valid.length,totalModels:models.length,webResearchModels:openResults.filter(x=>x.answer).length});
+  res.json({results,consensus,validModels:valid.length,totalModels:models.length,webResearchModels:results.filter(x=>x.webSearch&&x.answer).length});
 });
 
 const port=process.env.PORT||3000;
