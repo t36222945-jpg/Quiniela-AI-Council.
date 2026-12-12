@@ -2,7 +2,7 @@ import express from "express";
 import dotenv from "dotenv";
 dotenv.config();
 const app=express();
-app.use(express.json({limit:"1mb"}));
+app.use(express.json({limit:"12mb"}));
 app.use(express.static("public"));
 
 const openRouterModels=[
@@ -154,6 +154,45 @@ app.get("/api/quiniela/current",async(_req,res)=>{
     res.set("Cache-Control","public, max-age=300, stale-while-revalidate=1800");
     res.json(data);
   }catch(e){res.status(502).json({error:e.message||"تعذر جلب المباريات.",sourceUrl:"https://www.combinacionganadora.com/quiniela/"});}
+});
+
+
+function parseFixtureImageAnswer(content){
+  const cleaned=content.replace(/```json/gi,"").replace(/```/g,"").trim();
+  const start=cleaned.indexOf("{"),end=cleaned.lastIndexOf("}");
+  if(start<0||end<=start)throw new Error("لم أستطع قراءة قائمة المباريات من الصورة.");
+  const parsed=JSON.parse(cleaned.slice(start,end+1));
+  if(!Array.isArray(parsed.matches)||parsed.matches.length!==15)throw new Error("يجب أن تحتوي الصورة على 15 مباراة. جرّب صورة أوضح وكاملة.");
+  const matches=parsed.matches.map((m,i)=>({
+    number:i+1,home:String(m.home||"").trim(),away:String(m.away||"").trim(),
+    date:String(m.date||""),time:String(m.time||"")
+  }));
+  if(matches.some(m=>!m.home||!m.away))throw new Error("تعذّر تمييز بعض الفرق. جرّب صورة أوضح.");
+  return matches;
+}
+app.post("/api/fixtures/from-image",async(req,res)=>{
+  try{
+    const {image,mimeType}=req.body||{};
+    if(typeof image!=="string"||!image.startsWith("data:image/"))return res.status(400).json({error:"لم يتم إرسال صورة صالحة."});
+    if(image.length>10*1024*1024)return res.status(413).json({error:"حجم الصورة كبير. اختر صورة أقل من 7 MB."});
+    const allowed=["image/jpeg","image/png","image/webp"];
+    const mime=String(mimeType||image.slice(5,image.indexOf(";")));
+    if(!allowed.includes(mime))return res.status(400).json({error:"الصيغ المدعومة: JPG وPNG وWEBP."});
+    if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"مفتاح OpenRouter غير مضبوط."});
+    const prompt="اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {\"matches\":[{\"number\":1,\"home\":\"اسم صاحب الأرض\",\"away\":\"اسم الضيف\",\"date\":\"\",\"time\":\"\"}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.";
+    const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+      method:"POST",
+      headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://quiniela-ai-council.onrender.com","X-Title":"Quiniela AI Council"},
+      body:JSON.stringify({model:process.env.MODEL_IMAGE_READER||"google/gemini-2.5-flash",messages:[{role:"user",content:[{type:"text",text:prompt},{type:"image_url",image_url:{url:image}}]}],temperature:0,max_tokens:3000}),
+      signal:AbortSignal.timeout(90000)
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error?.message||"فشل تحليل الصورة ("+response.status+").");
+    const content=data.choices?.[0]?.message?.content;
+    if(typeof content!=="string"||!content.trim())throw new Error("لم يرجع نموذج قراءة الصور نتيجة.");
+    const matches=parseFixtureImageAnswer(content);
+    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-2.5-flash"});
+  }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
 function parseAnswer(content){
