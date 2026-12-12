@@ -175,7 +175,7 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     const mime=String(mimeType||image.slice(5,image.indexOf(";")));
     if(!allowed.includes(mime))return res.status(400).json({error:"الصيغ المدعومة: JPG وPNG وWEBP."});
     if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"OPENROUTER_API_KEY غير مضبوط في Render."});
-    const prompt="اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {\\"matches\\":[{\\"number\\":1,\\"home\\":\\"اسم صاحب الأرض\\",\\"away\\":\\"اسم الضيف\\",\\"date\\":\\"\\",\\"time\\":\\"\\"}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.";
+    const prompt=`اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {"matches":[{"number":1,"home":"اسم صاحب الأرض","away":"اسم الضيف","date":"","time":""}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.`;
     const base64=image.slice(image.indexOf(",")+1);
     const content=await askOpenRouter(process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash",prompt,{image:{mimeType:mime,data:base64},maxTokens:3000});
     const matches=parseFixtureImageAnswer(content);
