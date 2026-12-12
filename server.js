@@ -251,10 +251,13 @@ app.post("/api/analyze",async(req,res)=>{
     return res.status(400).json({error:"يلزم إرسال مباريات الجولة الخمس عشرة بالترتيب الصحيح."});
   res.setTimeout(240000);
   const prompt=analysisPrompt(matches,"");
-  const openResults=await Promise.all(openModels.map(async entry=>{
-    try{return {name:entry.name,model:entry.model,answer:parseAnswer(await askModel(entry,prompt,{webSearch:true})),error:null};}
-    catch(e){return {name:entry.name,model:entry.model,answer:null,error:e.message};}
-  }));
+  const openResults=[];
+  for(const entry of openModels){
+    try{
+      const answer=parseAnswer(await askModel(entry,prompt,{webSearch:entry.name==="Gemini"}));
+      openResults.push({name:entry.name,model:entry.model,answer,error:null});
+    }catch(e){openResults.push({name:entry.name,model:entry.model,answer:null,error:e.message});}
+  }
   const researchContext=openResults.filter(x=>x.answer).map(x=>
     x.name+": "+JSON.stringify(x.answer.matches.map(m=>({
       number:m.number,form:m.recent_form,home_away:m.home_away,h2h:m.h2h,
