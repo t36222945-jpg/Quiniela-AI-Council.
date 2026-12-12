@@ -167,7 +167,6 @@ function parseFixtureImageAnswer(content){
     number:i+1,home:String(m.home||"").trim(),away:String(m.away||"").trim(),
     date:String(m.date||""),time:String(m.time||"")
   }));
-  if(matches.some(m=>!m.home||!m.away))throw new Error("تعذّر تمييز بعض الفرق. جرّب صورة أوضح.");
   return matches;
 }
 app.post("/api/fixtures/from-image",async(req,res)=>{
