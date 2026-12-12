@@ -6,17 +6,17 @@ app.use(express.json({limit:"12mb"}));
 app.use(express.static("public"));
 
 const models=[
-  {name:"OpenAI GPT-OSS 120B · بحث مباشر",model:"openai/gpt-oss-120b",provider:"groq",webSearch:true},
-  {name:"OpenAI GPT-OSS 20B",model:"openai/gpt-oss-20b",provider:"groq"},
-  {name:"Qwen 3.8 27B",model:"qwen/qwen3.8-27b",provider:"groq"},
-  {name:"Google Gemini 2.5 Flash",model:process.env.GEMINI_MODEL||"gemini-2.5-flash",provider:"gemini"},
-  {name:"Z.ai GLM-4.7 Flash · Cloudflare",model:"@cf/zai-org/glm-4.7-flash",provider:"cloudflare"}
+  {name:"OpenAI GPT-6.3 Astra",model:"openai/gpt-6.3-astra",webSearch:true},
+  {name:"Anthropic Claude Opus 5.5",model:"anthropic/claude-opus-5.5"},
+  {name:"xAI Grok 4.7",model:"x-ai/grok-4.7"},
+  {name:"Google Gemini 3.8 Flash",model:"google/gemini-3.8-flash"},
+  {name:"Meta Muse Spark 1.3",model:"meta/muse-spark-1.3"}
 ];
 
 app.get("/api/health",(_req,res)=>res.json({
-  ok:true,
-  configured:{gemini:!!process.env.GEMINI_API_KEY,groq:!!process.env.GROQ_API_KEY,cloudflare:!!(process.env.CLOUDFLARE_API_TOKEN&&process.env.CLOUDFLARE_ACCOUNT_ID)},
-  models:models.map(({name,model,provider,webSearch})=>({name,model,provider,webSearch:!!webSearch,configured:provider==="groq"?!!process.env.GROQ_API_KEY:provider==="gemini"?!!process.env.GEMINI_API_KEY:!!(process.env.CLOUDFLARE_API_TOKEN&&process.env.CLOUDFLARE_ACCOUNT_ID)}))
+  ok:!!process.env.OPENROUTER_API_KEY,
+  configured:{openrouter:!!process.env.OPENROUTER_API_KEY},
+  models:models.map(({name,model,webSearch})=>({name,model,webSearch:!!webSearch,configured:!!process.env.OPENROUTER_API_KEY}))
 }));
 
 let fixtureCache={at:0,data:null};
@@ -174,12 +174,12 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     const allowed=["image/jpeg","image/png","image/webp"];
     const mime=String(mimeType||image.slice(5,image.indexOf(";")));
     if(!allowed.includes(mime))return res.status(400).json({error:"الصيغ المدعومة: JPG وPNG وWEBP."});
-    if(!process.env.GEMINI_API_KEY)return res.status(503).json({error:"أضف GEMINI_API_KEY في إعدادات Render أولاً."});
+    if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"OPENROUTER_API_KEY غير مضبوط في Render."});
     const prompt="اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {\\"matches\\":[{\\"number\\":1,\\"home\\":\\"اسم صاحب الأرض\\",\\"away\\":\\"اسم الضيف\\",\\"date\\":\\"\\",\\"time\\":\\"\\"}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.";
     const base64=image.slice(image.indexOf(",")+1);
-    const content=await askGemini(prompt,{image:{mimeType:mime,data:base64},maxOutputTokens:3000});
+    const content=await askOpenRouter(process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash",prompt,{image:{mimeType:mime,data:base64},maxTokens:3000});
     const matches=parseFixtureImageAnswer(content);
-    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"gemini-2.5-flash"});
+    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash"});
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
@@ -217,60 +217,40 @@ function analysisPrompt(matches,sharedResearch){
   return prompt;
 }
 
-async function askGemini(prompt,{image=null,maxOutputTokens=1000}={}){
-  const key=process.env.GEMINI_API_KEY;
-  if(!key)throw new Error("GEMINI_API_KEY غير مضبوط في Render.");
-  const parts=[{text:prompt}];
-  if(image)parts.push({inlineData:{mimeType:image.mimeType,data:image.data}});
-  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(process.env.GEMINI_MODEL||"gemini-2.5-flash")+":generateContent?key="+encodeURIComponent(key),{
-    method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,maxOutputTokens,responseMimeType:"application/json"}}),
-    signal:AbortSignal.timeout(120000)
+async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=null}={}){
+  const key=process.env.OPENROUTER_API_KEY;
+  if(!key)throw new Error("OPENROUTER_API_KEY غير مضبوط في Render.");
+  const content=image
+    ? [{type:"text",text:prompt},{type:"image_url",image_url:{url:"data:"+image.mimeType+";base64,"+image.data}}]
+    : prompt;
+  const body={
+    model,
+    messages:[{role:"user",content}],
+    max_tokens:maxTokens,
+    temperature:0.2
+  };
+  if(webSearch)body.tools=[{type:"openrouter:web_search"}];
+  const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+    method:"POST",
+    headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json","HTTP-Referer":"https://quiniela-ai-council.onrender.com","X-Title":"Quiniela AI Council"},
+    body:JSON.stringify(body),
+    signal:AbortSignal.timeout(180000)
   });
   const data=await response.json();
-  if(!response.ok)throw new Error(data.error?.message||"Gemini API error "+response.status);
-  const output=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
-  if(!output)throw new Error("Gemini لم يرجع نتيجة نصية.");
-  return output;
-}
-async function askGroq(entry,prompt,{webSearch=false,maxTokens=1000}={}){
-  const key=process.env.GROQ_API_KEY;
-  if(!key)throw new Error("GROQ_API_KEY غير مضبوط في Render.");
-  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:entry.model.includes("gpt-oss")?1:0.2,max_completion_tokens:maxTokens};
-  if(webSearch)body.tools=[{type:"browser_search"}];
-  const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
-    method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
-    body:JSON.stringify(body),signal:AbortSignal.timeout(180000)
-  });
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error?.message||"Groq API error "+response.status);
-  const output=data.choices?.[0]?.message?.content||"";
-  if(typeof output!=="string"||!output.trim())throw new Error("Groq لم يرجع نتيجة نصية.");
-  return output;
-}
-async function askCloudflare(entry,prompt){
-  const token=process.env.CLOUDFLARE_API_TOKEN;
-  const account=process.env.CLOUDFLARE_ACCOUNT_ID;
-  if(!token||!account)throw new Error("أضف CLOUDFLARE_API_TOKEN وCLOUDFLARE_ACCOUNT_ID لتفعيل النموذج الخامس المجاني.");
-  const url="https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(account)+"/ai/run/"+entry.model;
-  const response=await fetch(url,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messages:[{role:"system",content:"أنت محلل رياضي دقيق. لا تختلق معلومات أو مصادر."},{role:"user",content:prompt}]}),signal:AbortSignal.timeout(180000)});
-  const data=await response.json();
-  if(!response.ok||data.success===false)throw new Error(data.errors?.map(x=>x.message).join("; ")||"Cloudflare AI error "+response.status);
-  const output=data.result?.response||data.result?.output_text||data.response||"";
-  if(typeof output!=="string"||!output.trim())throw new Error("Cloudflare لم يرجع نتيجة نصية.");
-  return output.trim();
+  if(!response.ok)throw new Error(data.error?.message||"OpenRouter API error "+response.status);
+  const output=data.choices?.[0]?.message?.content;
+  const text=typeof output==="string"?output:Array.isArray(output)?output.map(part=>part.text||"").join(""):"";
+  if(!text.trim())throw new Error("OpenRouter لم يرجع نتيجة نصية.");
+  return text.trim();
 }
 async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
-  if(entry.provider==="gemini")return askGemini(prompt,{maxOutputTokens:maxTokens});
-  if(entry.provider==="groq")return askGroq(entry,prompt,{webSearch,maxTokens});
-  if(entry.provider==="cloudflare")return askCloudflare(entry,prompt);
-  throw new Error("مزود غير معروف: "+entry.provider);
+  return askOpenRouter(entry.model,prompt,{webSearch,maxTokens});
 }
 app.get("/api/providers/test",async(_req,res)=>{
   const checks=[];
   for(const entry of models){
     try{
-      const answer=await askModel(entry,"أجب بكلمة OK فقط.",{webSearch:false,maxTokens:40});
+      const answer=await askOpenRouter(entry.model,"أجب بكلمة OK فقط.",{webSearch:false,maxTokens:12});
       checks.push({name:entry.name,model:entry.model,ok:!!answer,error:null});
     }catch(error){checks.push({name:entry.name,model:entry.model,ok:false,error:error.message});}
   }
