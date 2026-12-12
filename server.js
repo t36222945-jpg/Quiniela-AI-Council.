@@ -220,19 +220,11 @@ function parseAnswer(content){
 }
 
 function analysisPrompt(matches,sharedResearch){
-  const fixtures=matches.map(m=>m.number+". "+m.home+" ضد "+m.away+" | الموعد: "+(m.date||"غير محدد")+" "+(m.time||"")).join("\n");
-  const today=new Date().toISOString().slice(0,10);
-  let prompt="أنت محلل إحصائي محترف لكرة القدم ومختص في Quiniela الإسبانية. المطلوب تحليل المباريات الخمس عشرة كلها، وليس إعطاء تخمين سريع.\n";
-  prompt+="تاريخ اليوم: "+today+".\n";
-  prompt+="ابحث في الإنترنت عن المعلومات الحديثة قبل إصدار التوقع. استخدم نتائج آخر 5 إلى 10 مباريات لكل فريق، وافصل بين مباريات الأرض والخارج. افحص المواجهات المباشرة مع إعطاء وزن أكبر للأحدث، والأهداف المسجلة والمستقبلة، الشباك النظيفة، التسجيل من عدمه، xG إن توفر، التسديدات والفرص، ترتيب الفريق، الإصابات والإيقافات والغيابات، التشكيلة المتوقعة والرسم التكتيكي، التشكيلة الرسمية إذا أعلنت، المدرب وتغييراته، الراحة والسفر والضغط وتزاحم المباريات، الدوافع وأهمية المباراة، والطقس/الملعب إذا كان مؤثراً.\n";
-  prompt+="لا تخلط بين فريق الرجال والسيدات. تحقق من هوية كل فريق ومسابقته. لا تعتبر نسب المراهنين حقيقة رياضية؛ استخدمها كمقارنة ثانوية فقط.\n";
-  prompt+="لا تختلق نتيجة أو إصابة أو تشكيلة أو xG. إذا لم تجد معلومة موثوقة اكتب غير متوفر واذكر ذلك ضمن uncertainties. أعط تاريخ المعلومة وروابط مصادرها في sources قدر الإمكان. لا تخلط بين خبر قديم وخبر الجولة الحالية.\n";
-  prompt+="أعط احتمالات 1 وX و2 بحيث يكون مجموعها 100 لكل مباراة. 1 فوز صاحب الأرض، X تعادل، 2 فوز الضيف. لا ترفع الثقة دون أدلة.\n";
+  const fixtures=matches.map(m=>m.number+". "+m.home+" ضد "+m.away).join("\n");
+  let prompt="أنت محلل Quiniela إسبانية. حلل المباريات الـ15 باختصار وبأدلة متاحة. لا تختلق معلومات أو إصابات أو تشكيلات. إذا لم تتوفر معلومة قل غير متوفر. راعِ الفورمة الحديثة، الأرض والخارج، المواجهات، الغيابات المؤكدة، الترتيب والدوافع. أعط احتمالات 1 وX و2 مجموعها 100 لكل مباراة.\n";
   prompt+="المباريات:\n"+fixtures+"\n";
-  if(sharedResearch)prompt+="معلومات بحثية من أعضاء المجلس الآخرين، استخدمها كأدلة قابلة للتحقق لا كحقائق مسلّمة:\n"+sharedResearch+"\n";
-  prompt+="أعد JSON صالحاً فقط، دون Markdown، بهذا الهيكل:\n";
-  prompt+="{\"summary\":\"خلاصة منهجية قصيرة\",\"matches\":[{\"number\":1,\"p1\":45,\"px\":28,\"p2\":27,\"confidence\":\"متوسطة\",\"recent_form\":\"آخر النتائج مع الفترة ومصدرها\",\"home_away\":\"أداء الأرض والخارج\",\"h2h\":\"المواجهات المباشرة الحديثة\",\"injuries\":\"الغيابات المؤكدة فقط أو غير متوفر\",\"lineup\":\"التشكيلة المتوقعة/الرسمية ودرجة التأكد\",\"tactics\":\"المواجهة التكتيكية\",\"motivation\":\"الدوافع والضغط والراحة\",\"stats\":\"الأرقام المهمة وxG إن وجد\",\"reasoning\":\"لماذا هذه النسب؟\",\"uncertainties\":\"ما الذي لا نعرفه وقد يغير التوقع؟\",\"sources\":[\"https://...\"]}]}.\n";
-  prompt+="يجب أن يحتوي matches على 15 عنصراً بالضبط وبالأرقام 1 إلى 15.";
+  if(sharedResearch)prompt+="ملخص تحليلات المجلس:\n"+sharedResearch.slice(0,5000)+"\n";
+  prompt+="أعد JSON فقط، مختصراً، بهذا الشكل: {\\"summary\\":\\"خلاصة قصيرة\\",\\"matches\\":[{\\"number\\":1,\\"p1\\":45,\\"px\\":28,\\"p2\\":27,\\"confidence\\":\\"متوسطة\\",\\"recent_form\\":\\"مختصر\\",\\"home_away\\":\\"مختصر\\",\\"h2h\\":\\"مختصر\\",\\"injuries\\":\\"مؤكد أو غير متوفر\\",\\"lineup\\":\\"غير متوفر إن لم يتأكد\\",\\"tactics\\":\\"مختصر\\",\\"motivation\\":\\"مختصر\\",\\"stats\\":\\"مختصر\\",\\"reasoning\\":\\"سبب مختصر\\",\\"uncertainties\\":\\"مختصر\\",\\"sources\\":[]}]} . يجب أن تضم matches خمسة عشر عنصراً بالضبط.";
   return prompt;
 }
 
@@ -243,7 +235,7 @@ async function askModel(entry,prompt,{webSearch=false}={}){
   const url=isMeta?"https://api.meta.ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
   const headers={"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"};
   if(!isMeta){headers["HTTP-Referer"]=process.env.APP_URL||"https://quiniela-ai-council.onrender.com";headers["X-Title"]="Quiniela AI Council";}
-  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2,max_tokens:3000};
+  const body={model:entry.model,messages:[{role:"user",content:prompt}],temperature:0.2,max_tokens:1200};
   if(!isMeta&&webSearch)body.tools=[{type:"openrouter:web_search",parameters:{engine:"exa",max_results:4,max_total_results:15,max_uses:3,search_context_size:"medium"}}];
   const response=await fetch(url,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
   const data=await response.json();
