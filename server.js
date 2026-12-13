@@ -240,7 +240,7 @@ async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=
     signal:AbortSignal.timeout(180000)
   });
   const data=await response.json();
-  if(!response.ok)throw new Error(data.error?.message||"OpenRouter API error "+response.status);
+  if(!response.ok)throw new Error("OpenRouter HTTP "+response.status+": "+(data.error?.message||"API error"));
   const output=data.choices?.[0]?.message?.content;
   const text=typeof output==="string"?output:Array.isArray(output)?output.map(part=>part.text||"").join(""):"";
   if(!text.trim()){
@@ -315,7 +315,7 @@ app.post("/api/analyze",async(req,res)=>{
     const avg=key=>reports.length?reports.reduce((sum,x)=>sum+x[key],0)/reports.length:null;
     return {...fixture,p1:avg("p1"),px:avg("px"),p2:avg("p2"),reports};
   })};
-  res.json({results,consensus,validModels:valid.length,totalModels:models.length,webResearchModels:results.filter(x=>x.webSearch&&x.answer).length});
+  res.json({results,consensus,validModels:valid.length,totalModels:results.length,freeFallback:results.some(x=>x.model==="openrouter/free"),webResearchModels:results.filter(x=>x.webSearch&&x.answer).length});
 });
 
 const port=process.env.PORT||3000;
