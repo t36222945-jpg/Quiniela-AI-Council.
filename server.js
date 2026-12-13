@@ -177,9 +177,17 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"OPENROUTER_API_KEY غير مضبوط في Render."});
     const prompt=`اقرأ ورقة Quiniela الإسبانية المرفقة بصرياً. استخرج المباريات الخمس عشرة فقط حسب ترتيب الأرقام 1 إلى 15. لا تستنتج فرقاً غير ظاهرة ولا تخترع أسماء. أعد JSON صالحاً فقط بهذا الشكل: {"matches":[{"number":1,"home":"اسم صاحب الأرض","away":"اسم الضيف","date":"","time":""}]}. يجب أن تكون القائمة 15 عنصراً بالضبط. إذا كان اسم فريق غير مقروء ضع قيمة فارغة بدلاً من التخمين.`;
     const base64=image.slice(image.indexOf(",")+1);
-    const content=await askOpenRouter(process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash",prompt,{image:{mimeType:mime,data:base64},maxTokens:3000});
+    let readerModel=process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash";
+    let content;
+    try{
+      content=await askOpenRouter(readerModel,prompt,{image:{mimeType:mime,data:base64},maxTokens:900});
+    }catch(error){
+      if(!/HTTP 402|insufficient credits|credit balance|payment required/i.test(error.message))throw error;
+      readerModel="openrouter/free";
+      content=await askOpenRouter(readerModel,prompt,{image:{mimeType:mime,data:base64},maxTokens:900});
+    }
     const matches=parseFixtureImageAnswer(content);
-    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash"});
+    res.json({matches,source:"صورة Quiniela · استخراج بالذكاء الاصطناعي",model:readerModel});
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
