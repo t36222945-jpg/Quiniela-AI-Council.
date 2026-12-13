@@ -109,7 +109,7 @@ function renderAnalysis(data){
   output.hidden=false;
   const summary=document.querySelector("#consensus");
   summary.replaceChildren();
-  const intro=el("p","muted","متوسط احتمالات النماذج التي نجح تحليلها: "+data.validModels+" من "+data.totalModels+". يستخدم المجلس GPT-6.3 Astra وClaude Opus 5.5 وGrok 4.7 وGemini 3.8 Flash وMuse Spark 1.3. البحث المباشر مفعّل في نموذج GPT عبر OpenRouter.");
+  const intro=el("p","muted",(data.freeFallback?"تعذر رصيد النماذج المدفوعة؛ استُخدم مسار OpenRouter المجاني كبديل واحد. ":"نتائج النماذج التي استجابت: ")+data.validModels+" من "+data.totalModels+". لا يُعرض النموذج المجاني على أنه خمسة نماذج مستقلة.");
   summary.append(intro);
   const matchList=document.querySelector("#matchAnalysis");
   matchList.replaceChildren();
