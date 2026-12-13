@@ -253,6 +253,18 @@ async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=
 async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
   return askOpenRouter(entry.model,prompt,{webSearch,maxTokens});
 }
+async function getOpenRouterKeyStatus(){
+  const key=process.env.OPENROUTER_API_KEY;
+  if(!key)throw new Error("OPENROUTER_API_KEY غير مضبوط في Render.");
+  const response=await fetch("https://openrouter.ai/api/v1/key",{headers:{"Authorization":"Bearer "+key},signal:AbortSignal.timeout(10000)});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error?.message||"تعذر قراءة حالة مفتاح OpenRouter.");
+  return {limitRemaining:data.data?.limit_remaining??null,usage:data.data?.usage??null,isFreeTier:data.data?.is_free_tier??null,freeRequestsRemaining:data.data?.free_model_daily_requests?.remaining??null};
+}
+app.get("/api/openrouter/status",async(_req,res)=>{
+  try{res.json({ok:true,...await getOpenRouterKeyStatus()});}
+  catch(error){res.status(502).json({ok:false,error:error.message});}
+});
 app.get("/api/providers/test",async(_req,res)=>{
   const checks=[];
   for(const entry of models){
@@ -270,22 +282,32 @@ app.post("/api/analyze",async(req,res)=>{
     return res.status(400).json({error:"أرسل مباراة واحدة للاختبار أو المباريات الخمس عشرة للجولة."});
   res.setTimeout(240000);
   const results=[];
+  let freeFallback=false;
   const searchEntry=models.find(x=>x.webSearch);
   let sharedResearch="";
-  if(searchEntry){
+  const paidEntries=[searchEntry,...models.filter(x=>x!==searchEntry)].filter(Boolean);
+  for(const entry of paidEntries){
     try{
-      const raw=await askModel(searchEntry,analysisPrompt(matches,""),{webSearch:true,maxTokens:500});
+      const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:!!entry.webSearch,maxTokens:500});
       const answer=parseAnswer(raw,matches.length);
-      results.push({name:searchEntry.name,model:searchEntry.model,answer,error:answer?null:"لم يُرجع النموذج JSON صالحاً بالصيغة المطلوبة.",webSearch:true});
-      sharedResearch=raw.slice(0,1400);
-    }catch(error){results.push({name:searchEntry.name,model:searchEntry.model,answer:null,error:error.message,webSearch:true});}
+      results.push({name:entry.name,model:entry.model,answer,error:answer?null:"لم يُرجع النموذج JSON صالحاً بالصيغة المطلوبة.",webSearch:!!entry.webSearch});
+      if(entry===searchEntry)sharedResearch=raw.slice(0,1400);
+    }catch(error){
+      results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:!!entry.webSearch});
+      if(/402|insufficient credits|credit balance|maximum cost exceeds|payment required/i.test(error.message)){
+        freeFallback=true;
+        break;
+      }
+    }
   }
-  for(const entry of models.filter(x=>x!==searchEntry)){
+  if(freeFallback){
     try{
-      const raw=await askModel(entry,analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:500});
+      const raw=await askOpenRouter("openrouter/free",analysisPrompt(matches,sharedResearch),{webSearch:false,maxTokens:500});
       const answer=parseAnswer(raw,matches.length);
-      results.push({name:entry.name,model:entry.model,answer,error:answer?null:"لم يُرجع النموذج JSON صالحاً بالصيغة المطلوبة.",webSearch:false});
-    }catch(error){results.push({name:entry.name,model:entry.model,answer:null,error:error.message,webSearch:false});}
+      results.push({name:"OpenRouter Free Router (نموذج مجاني بديل)",model:"openrouter/free",answer,error:answer?null:"النموذج المجاني لم يُرجع JSON صالحاً.",webSearch:false});
+    }catch(error){
+      results.push({name:"OpenRouter Free Router",model:"openrouter/free",answer:null,error:error.message,webSearch:false});
+    }
   }
   const valid=results.filter(x=>x.answer);
   const consensus={matches:matches.map((fixture,i)=>{
