@@ -43,3 +43,12 @@ Node.js 20+:
 - يمكن إرسال مباراة واحدة إلى `/api/analyze` لاختبارها، أو 15 مباراة للجولة.
 - في الواجهة يظهر زر «اختبار هذه المباراة» بجانب كل مباراة.
 - هذه التغييرات تجريبية ولم تُنشر إلى Render. حد 500 token يحد المخرجات فقط ولا يلغي تكلفة مدخلات الطلب أو البحث، ولا يضمن أن الرصيد المتاح يكفي.
+
+
+## OpenRouter credit fallback
+
+- `/api/openrouter/status` returns a limited, non-secret summary of the API key's remaining limit and free-request quota.
+- If a paid model returns HTTP 402 / insufficient credits during analysis, the server stops the paid-model sequence and makes one attempt through `openrouter/free`.
+- Image extraction also falls back to `openrouter/free` after a paid-model 402.
+- The UI labels this as one free fallback model; it does not pretend that the five paid models answered.
+- OpenRouter free models have request quotas and availability limits. A negative account balance can block free-model calls too. This fallback does not bypass OpenRouter billing or balance restrictions.
