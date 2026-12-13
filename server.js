@@ -180,7 +180,7 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
     let readerModel=process.env.MODEL_IMAGE_READER||"google/gemini-3.8-flash";
     let content;
     try{
-      content=await askOpenRouter(readerModel,prompt,{image:{mimeType:mime,data:base64},maxTokens:900});
+      content=await askOpenRouter(readerModel,prompt,{image:{mimeType:mime,data:base64},maxTokens:450});
     }catch(error){
       if(!/HTTP 402|insufficient credits|credit balance|payment required/i.test(error.message))throw error;
       readerModel="openrouter/free";
@@ -228,7 +228,7 @@ function analysisPrompt(matches,sharedResearch){
   return prompt;
 }
 
-async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=null}={}){
+async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=500,image=null,_capacityRetry=false}={}){
   const key=process.env.OPENROUTER_API_KEY;
   if(!key)throw new Error("OPENROUTER_API_KEY غير مضبوط في Render.");
   const content=image
@@ -248,7 +248,17 @@ async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=
     signal:AbortSignal.timeout(180000)
   });
   const data=await response.json();
-  if(!response.ok)throw new Error("OpenRouter HTTP "+response.status+": "+(data.error?.message||"API error"));
+  if(!response.ok){
+    const message=data.error?.message||"API error";
+    const affordable=message.match(/can only afford\s+(\d+)/i);
+    if(!_capacityRetry&&response.status===402&&affordable){
+      const safeLimit=Math.floor(Number(affordable[1])*0.8);
+      if(safeLimit>=96&&safeLimit<maxTokens){
+        return askOpenRouter(model,prompt,{webSearch,maxTokens:safeLimit,image,_capacityRetry:true});
+      }
+    }
+    throw new Error("OpenRouter HTTP "+response.status+": "+message);
+  }
   const output=data.choices?.[0]?.message?.content;
   const text=typeof output==="string"?output:Array.isArray(output)?output.map(part=>part.text||"").join(""):"";
   if(!text.trim()){
@@ -258,7 +268,7 @@ async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=
   }
   return text.trim();
 }
-async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
+async function askModel(entry,prompt,{webSearch=false,maxTokens=500}={}){
   return askOpenRouter(entry.model,prompt,{webSearch,maxTokens});
 }
 async function getOpenRouterKeyStatus(){
