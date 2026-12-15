@@ -5,18 +5,25 @@ const app=express();
 app.use(express.json({limit:"12mb"}));
 app.use(express.static("public"));
 
-const models=[
+const openRouterModels=[
   {name:"OpenAI GPT-6.3 Astra",model:"openai/gpt-6.3-astra",webSearch:true},
   {name:"Anthropic Claude Opus 5.5",model:"anthropic/claude-opus-5.5"},
   {name:"xAI Grok 4.7",model:"x-ai/grok-4.7"},
   {name:"Google Gemini 3.8 Flash",model:"google/gemini-3.8-flash"},
   {name:"Meta Muse Spark 1.3",model:"meta/muse-spark-1.3"}
 ];
+const experientialModels=[
+  {name:"GPT-6 Luna · Experiential",model:process.env.EXPERIENTIAL_MODEL_ANALYST||"gpt-6-luna"},
+  {name:"DeepSeek V4.1 Flash · Experiential",model:process.env.EXPERIENTIAL_MODEL_REVIEWER||"deepseek-v4.1-flash"}
+];
+const activeProvider=(process.env.AI_PROVIDER||"openrouter").toLowerCase();
+const models=activeProvider==="experiential"?experientialModels:openRouterModels;
 
 app.get("/api/health",(_req,res)=>res.json({
-  ok:!!process.env.OPENROUTER_API_KEY,
-  configured:{openrouter:!!process.env.OPENROUTER_API_KEY},
-  models:models.map(({name,model,webSearch})=>({name,model,webSearch:!!webSearch,configured:!!process.env.OPENROUTER_API_KEY}))
+  ok:activeProvider==="experiential"?!!process.env.EXPLABS_API_KEY:!!process.env.OPENROUTER_API_KEY,
+  provider:activeProvider,
+  configured:{openrouter:!!process.env.OPENROUTER_API_KEY,experiential:!!process.env.EXPLABS_API_KEY},
+  models:models.map(({name,model,webSearch})=>({name,model,webSearch:!!webSearch,configured:activeProvider==="experiential"?!!process.env.EXPLABS_API_KEY:!!process.env.OPENROUTER_API_KEY}))
 }));
 
 let fixtureCache={at:0,data:null};
@@ -183,6 +190,37 @@ app.post("/api/fixtures/from-image",async(req,res)=>{
   }catch(e){res.status(422).json({error:e.message||"تعذر استخراج المباريات من الصورة."});}
 });
 
+async function askExperiential(model,prompt){
+  const key=process.env.EXPLABS_API_KEY;
+  if(!key)throw new Error("EXPLABS_API_KEY غير مضبوط في Render.");
+  const response=await fetch("https://api.experientiallabs.ai/v1/chat/completions",{
+    method:"POST",
+    headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+    // Keep the request minimal: some Experiential models reject sampling parameters.
+    body:JSON.stringify({model,messages:[{role:"user",content:prompt}]}),
+    signal:AbortSignal.timeout(180000)
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error?.message||data.error?.code||"Experiential API error "+response.status);
+  const output=data.choices?.[0]?.message?.content;
+  const text=typeof output==="string"?output:Array.isArray(output)?output.map(part=>part.text||"").join(""):"";
+  if(!text.trim())throw new Error("استجابة فارغة من Experiential Labs.");
+  return text.trim();
+}
+app.get("/api/providers/experiential/models",async(_req,res)=>{
+  const key=process.env.EXPLABS_API_KEY;
+  if(!key)return res.status(503).json({error:"EXPLABS_API_KEY غير مضبوط في Render."});
+  try{
+    const response=await fetch("https://api.experientiallabs.ai/v1/models",{
+      headers:{"Authorization":"Bearer "+key},
+      signal:AbortSignal.timeout(20000)
+    });
+    const data=await response.json();
+    if(!response.ok)return res.status(response.status).json({error:data.error?.message||data.error?.code||"تعذر جلب النماذج."});
+    res.json({provider:"experiential",models:(data.data||[]).map(x=>x.id).filter(Boolean)});
+  }catch(error){res.status(502).json({error:error.message||"تعذر الاتصال بـ Experiential Labs."});}
+});
+
 function parseAnswer(content){
   const match=content.match(/\{[\s\S]*\}/);
   if(!match)return null;
@@ -248,9 +286,28 @@ async function askOpenRouter(model,prompt,{webSearch=false,maxTokens=1000,image=
   return text.trim();
 }
 async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
+  if(activeProvider==="experiential"){
+    if(webSearch)throw new Error("البحث المباشر غير مفعل في مسار Experiential الحالي.");
+    return askExperiential(entry.model,prompt);
+  }
   return askOpenRouter(entry.model,prompt,{webSearch,maxTokens});
 }
 app.get("/api/providers/test",async(_req,res)=>{
+  if(activeProvider==="experiential"){
+    const key=process.env.EXPLABS_API_KEY;
+    if(!key)return res.status(503).json({error:"EXPLABS_API_KEY غير مضبوط في Render."});
+    try{
+      // A models-list check is free and does not consume inference tokens.
+      const response=await fetch("https://api.experientiallabs.ai/v1/models",{
+        headers:{"Authorization":"Bearer "+key},signal:AbortSignal.timeout(20000)
+      });
+      const data=await response.json();
+      if(!response.ok)return res.status(response.status).json({error:data.error?.message||data.error?.code||"تعذر التحقق من المفتاح."});
+      const available=new Set((data.data||[]).map(x=>x.id));
+      const checks=models.map(entry=>({name:entry.name,model:entry.model,ok:available.has(entry.model),error:available.has(entry.model)?null:"النموذج غير ظاهر ضمن النماذج المتاحة لهذا المفتاح."}));
+      return res.json({ok:checks.every(x=>x.ok),provider:activeProvider,checkType:"models-list-only-no-token-usage",checks,availableModelCount:available.size});
+    }catch(error){return res.status(502).json({error:error.message||"تعذر الاتصال بـ Experiential Labs."});}
+  }
   const checks=[];
   for(const entry of models){
     try{
@@ -258,7 +315,7 @@ app.get("/api/providers/test",async(_req,res)=>{
       checks.push({name:entry.name,model:entry.model,ok:!!answer,error:null});
     }catch(error){checks.push({name:entry.name,model:entry.model,ok:false,error:error.message});}
   }
-  res.json({ok:checks.every(x=>x.ok),checks});
+  res.json({ok:checks.every(x=>x.ok),provider:activeProvider,checks});
 });
 
 app.post("/api/analyze",async(req,res)=>{
