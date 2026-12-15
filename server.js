@@ -293,12 +293,25 @@ async function askModel(entry,prompt,{webSearch=false,maxTokens=1000}={}){
   return askOpenRouter(entry.model,prompt,{webSearch,maxTokens});
 }
 app.get("/api/providers/test",async(_req,res)=>{
+  if(activeProvider==="experiential"){
+    const key=process.env.EXPLABS_API_KEY;
+    if(!key)return res.status(503).json({error:"EXPLABS_API_KEY غير مضبوط في Render."});
+    try{
+      // A models-list check is free and does not consume inference tokens.
+      const response=await fetch("https://api.experientiallabs.ai/v1/models",{
+        headers:{"Authorization":"Bearer "+key},signal:AbortSignal.timeout(20000)
+      });
+      const data=await response.json();
+      if(!response.ok)return res.status(response.status).json({error:data.error?.message||data.error?.code||"تعذر التحقق من المفتاح."});
+      const available=new Set((data.data||[]).map(x=>x.id));
+      const checks=models.map(entry=>({name:entry.name,model:entry.model,ok:available.has(entry.model),error:available.has(entry.model)?null:"النموذج غير ظاهر ضمن النماذج المتاحة لهذا المفتاح."}));
+      return res.json({ok:checks.every(x=>x.ok),provider:activeProvider,checkType:"models-list-only-no-token-usage",checks,availableModelCount:available.size});
+    }catch(error){return res.status(502).json({error:error.message||"تعذر الاتصال بـ Experiential Labs."});}
+  }
   const checks=[];
   for(const entry of models){
     try{
-      const answer=activeProvider==="experiential"
-        ?await askExperiential(entry.model,"Reply with OK only.")
-        :await askOpenRouter(entry.model,"أجب بكلمة OK فقط، ولا تضف أي شيء آخر.",{webSearch:false,maxTokens:160});
+      const answer=await askOpenRouter(entry.model,"أجب بكلمة OK فقط، ولا تضف أي شيء آخر.",{webSearch:false,maxTokens:160});
       checks.push({name:entry.name,model:entry.model,ok:!!answer,error:null});
     }catch(error){checks.push({name:entry.name,model:entry.model,ok:false,error:error.message});}
   }
