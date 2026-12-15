@@ -2,36 +2,37 @@
 
 تطبيق ويب تقدمي (PWA) لتحليل مباريات Quiniela الإسبانية، بواجهة عربية، وجلب الجولة أو استخراج المباريات من صورة.
 
-## مجلس النماذج عبر OpenRouter
+## مزودات الذكاء الاصطناعي
 
-1. OpenAI GPT-6.3 Astra — بحث ويب عبر أداة OpenRouter Web Search.
-2. Anthropic Claude Opus 5.5.
-3. xAI Grok 4.7.
-4. Google Gemini 3.8 Flash.
-5. Meta Muse Spark 1.3.
+### Experiential Labs
+- اضبط `AI_PROVIDER=experiential`.
+- أضف `EXPLABS_API_KEY` في Render Environment Variables فقط.
+- عنوان API: `https://api.experientiallabs.ai/v1`.
+- النموذجان الافتراضيان: `gpt-6-luna` و`deepseek-v4.1-flash`.
+- يمكن تغييرهما عبر `EXPERIENTIAL_MODEL_ANALYST` و`EXPERIENTIAL_MODEL_REVIEWER`.
+- المسار `/api/providers/experiential/models` يعرض النماذج التي يسمح بها المفتاح.
+- طلبات Experiential ترسل بصيغة OpenAI Chat Completions وبجسم مختصر لتفادي معاملات sampling غير المدعومة.
+- البحث المباشر عبر OpenRouter Web Search غير مفعّل في مسار Experiential حالياً.
+- استخراج المباريات من الصور ما زال يستخدم `OPENROUTER_API_KEY` ونموذج `MODEL_IMAGE_READER`.
 
-جميع النماذج تستخدم مفتاح OpenRouter واحداً عبر واجهة Chat Completions المتوافقة مع OpenAI. معرّفات النماذج مثبتة صراحةً لتجنب تبدلها تلقائياً.
+### OpenRouter
+- اضبط `AI_PROVIDER=openrouter` لاستخدام مجلس OpenRouter الحالي.
+- `OPENROUTER_API_KEY` يبقى سرياً في Render.
+- النماذج الحالية: GPT، Claude، Grok، Gemini وMuse وفق المعرّفات الموجودة في `server.js`.
 
 ## متغيرات البيئة
 
-- `OPENROUTER_API_KEY`: مفتاح OpenRouter (سري، في Render فقط).
-- `MODEL_IMAGE_READER`: اختياري؛ الافتراضي `google/gemini-3.8-flash` لاستخراج المباريات من الصور.
+راجع `.env.example`. لا تضع أي مفتاح API في GitHub أو ملفات الواجهة.
 
-لا تضع المفاتيح في ملفات الواجهة أو GitHub. لا يلزم مفتاح منفصل من OpenAI أو Anthropic أو xAI أو Google أو Meta عند استخدام OpenRouter.
+## الاختبار
+- `GET /api/health`: حالة المزود المختار.
+- `GET /api/providers/experiential/models`: قائمة النماذج المتاحة للمفتاح.
+- `GET /api/providers/test`: اختبار قصير لكل نموذج مضبوط؛ قد يستهلك رصيداً أو يخضع لشروط التحقق.
 
-## نقاط مهمة حول التكلفة
-
-النماذج مدفوعة حسب التوكنات، كما أن البحث المباشر قد يضيف رسوماً. يحد التطبيق من طول المخرجات، لكن الحد المالي الصارم يجب ضبطه أيضاً من لوحة OpenRouter نفسها؛ لا تعتمد على حد داخل ذاكرة خادم Render وحده لأنه قد يعاد تشغيله.
-
-الأسعار تختلف حسب النموذج والمزود وقد تتغير؛ راجع صفحة كل نموذج في OpenRouter قبل الاستخدام المكثف. رفع حد الحساب أو حد الإنفاق لا يعني أن التطبيق يحتاج إلى إنفاقه.
-
-## التشغيل
-
-Node.js 20+:
-`npm install` ثم `npm start`.
-
-## Render
-
-اضبط `OPENROUTER_API_KEY` في Environment Variables. افحص `/api/health` لمعرفة حالة الإعداد، و`/api/providers/test` لاختبار النماذج الخمسة بطلب قصير لكل نموذج.
+## ملاحظات التكلفة
+الوصول المجاني الأساسي في Experiential يتطلب التحقق من البطاقة، ويشمل GPT-6 Luna وDeepSeek V4.1 Flash وClef ضمن حدود يومية ودقيقة محددة. تأكد من إيقاف خيار الاستمرار على الرصيد المدفوع إذا كنت لا تريد أي إنفاق بعد نفاد الحصة. لا تنفذ اختبارات توليد قبل التحقق من حالة الحساب وحدود الإنفاق.
 
 التحليل احتمالي ولا يضمن نتائج المراهنات. راجع المصادر والتشكيلات والغيابات قبل اتخاذ أي قرار.
+
+## التشغيل
+Node.js 20+: `npm install` ثم `npm start`.
